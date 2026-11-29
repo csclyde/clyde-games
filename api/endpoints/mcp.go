@@ -48,6 +48,7 @@ func RegisterMCPRoutes(router *gin.Engine) {
 	g.GET("/crashes/:id", mcpCrashDetail)
 	g.POST("/crashes/:id/resolve", mcpResolveCrash)
 	g.GET("/metric-query/:id", mcpFilteredMetric)
+	g.POST("/metric-events", mcpRawMetricEvents)
 	g.GET("/crash-health", mcpCrashHealth)
 	g.GET("/metrics", explicitMCPMetricProject, GetMetrics)
 	g.GET("/metrics/:id", explicitMCPMetricProject, GetMetric)

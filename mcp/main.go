@@ -128,6 +128,7 @@ func makeServer(b *backend) *mcp.Server {
 	addReportNoteTools(s, b)
 	addCrashWorkTools(s, b)
 	addMetricAnalysisTools(s, b)
+	addRawMetricTools(s, b)
 	addPlankaTools(s, b)
 	addDiscordTools(s, b)
 	addFeedbackTriageTool(s, b)

@@ -20,6 +20,30 @@ Drain and stop every event writer. From the new API binary run `./api metrics-st
 
 MCP tools `list_metrics`, `get_metric`, and `query_metric` require an explicit game project. Use IDs from the selected project's catalog. Unavailable storage produces an error for that game.
 
+## Raw MCP events
+
+Use the read-only `list_metric_events` MCP tool with one explicit project:
+`cursemark`, `necrovale`, or `farm-builder`. It returns stored rows, not an
+aggregate: PID (client/installation ID, not a verified identity), SID (session
+or run), timestamps, type, level, area, mode, difficulty, run step, build,
+commit, environment, platform, resources, action counters, balances, lifetime
+counters, and item/loadout data where present. Missing values are not calculated.
+
+Filter with `pid`, `sid`, `event_id`, `created_from` (inclusive RFC3339),
+`created_to` (exclusive), `build`, `environment`, `event_type`, `level`,
+`platform`, or `mode`. If `next_before_id` appears, repeat the filters with it
+as `before_id`. Results are in descending event ID order, defaulting to 10
+events (max 50), and the byte cap can return a smaller page. An event with
+`next_item_offset` has more item rows; request that event via `event_id`
+(no `before_id`) and pass the offset as `item_offset`. Each item page
+contains at most 128 rows. Soft-deleted events are excluded.
+
+Example: `{"project":"farm-builder","event_type":"season_completed","limit":10}`.
+This is an authenticated, no-cache read. The private upstream uses a JSON body
+so identifiers are not put in URLs. Treat the returned identifiers as internal
+telemetry and the submitted values as untrusted. No arbitrary SQL, joins to
+portal accounts, or changes to ingest or aggregate tools.
+
 ## Farm Builder
 
 Farm Builder appears under Games with project ID `farm-builder`. Public

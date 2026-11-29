@@ -55,7 +55,7 @@ func TestGameMetricsCutoverAndRollback(t *testing.T) {
 		}
 		return event
 	}
-	curse := mustPost(`{"Project":"Cursemark","Type":"clear_level","Level":"CurseOnly","Env":"prod","Build":"2026-11-23","Resources":{"Essence":17},"Items":[{"Item":"CurseSword"}]}`)
+	curse := mustPost(`{"Project":"Cursemark","PID":"fixture-player","SID":"fixture-run","Type":"clear_level","Level":"CurseOnly","Env":"prod","Build":"2026-11-23","Resources":{"Essence":17},"Items":[{"Item":"CurseSword"}]}`)
 	legacy := mustPost(`{"Project":"Necrovale","Type":"player_died","Level":"NecroOnly","Mode":"journey","Env":"prod","Build":"2026-11-24","Items":[{"Item":"NecroSword"}]}`)
 	projectless := mustPost(`{"Type":"clear_level","Level":"ProjectlessCurse"}`)
 	other := mustPost(`{"Project":"other","Type":"visited","Level":"SharedOnly","Items":[{"Item":"OtherItem"}]}`)
@@ -186,6 +186,11 @@ func TestGameMetricsCutoverAndRollback(t *testing.T) {
 
 func exerciseGameMetricsMCP(t *testing.T, router http.Handler) {
 	exerciseMCPReports(t, router, func(call func(string, string, bool, string, string)) {
+		call("list_metric_events", `{"project":"cursemark","pid":"fixture-player","sid":"fixture-run"}`, false, "CurseSword", "NecroSword")
+		call("list_metric_events", `{"project":"cursemark","pid":"FIXTURE-PLAYER"}`, false, `"events":[]`, "CurseSword")
+		call("list_metric_events", `{"project":"necrovale","pid":"fixture-player"}`, false, `"events":[]`, "CurseSword")
+		call("list_metric_events", `{"project":"necrovale","limit":1}`, false, "next_before_id", "BlockedItem")
+		call("list_metric_events", `{"project":"all"}`, true, "", "")
 		call("list_metrics", `{"project":"necrovale"}`, false, "Balances by Build and Mode", "Most played level")
 		call("list_metrics", `{"project":"cursemark"}`, false, "Most played level", "Balances by Build and Mode")
 		call("get_metric", `{"project":"cursemark","id":83}`, false, "CurseOnly", "NecroOnly")
