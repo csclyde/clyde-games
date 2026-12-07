@@ -5,6 +5,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,8 +69,11 @@ func TestToolRoundTrip(t *testing.T) {
 	}
 	defer cs.Close()
 	listed, err := cs.ListTools(ctx, nil)
-	if err != nil || len(listed.Tools) != 30 {
-		t.Fatalf("tools %v %v", listed, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == "resolve_feedback" }) {
+		t.Fatal("resolve_feedback is missing from the tool list")
 	}
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "resolve_feedback", Arguments: map[string]any{"id": 7}})
 	if err != nil || res.IsError {

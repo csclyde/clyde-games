@@ -40,6 +40,35 @@ The bot needs these Discord gateway intents enabled in the developer portal:
 
 LittleClyde also watches `#good-times`. When a non-bot user with no server roles posts there, it bans them and asks Discord to delete the last 24 hours of their messages. It will not try to moderate `c_l_y_d_e_`, the configured protected user id, server admins, the server owner, bots, or anyone with any role beyond `@everyone`.
 
+## Read an art thread through Admin MCP
+
+Set `DISCORD_ASSET_THREAD_SCOPE` on the bot to the exact
+`guild_id:forum_id:thread_id`. Leave it empty to disable the reader. The bot
+needs View Channel and Read Message History in the thread. The Admin API and
+MCP use the existing authenticated Little Clyde bridge.
+
+Call `list_discord_asset_thread_messages` with `thread_id`. Send the returned
+`next_before` as `before` for the next page until it is null. Attachments include
+original Discord download URLs, which may expire. Refetch the page for fresh
+URLs. The reader uses live history and does not add content to the feedback
+collector.
+
+## Read a Discord server through Admin MCP
+
+Put the Discord server ID in DISCORD_READ_GUILD_ID. The live read routes are
+disabled when this setting is empty and only return content from that server.
+The bot needs Message Content, View Channel and Read Message History, and
+Discord requires Manage Threads to list all private archives. The live tools
+never import feedback or add reactions.
+
+Use list_discord_channels to discover channel IDs. For forum, media and text
+threads, use list_discord_channel_threads. Select the active, public_archived,
+private_archived or joined_private_archived state and pass its next_before back
+unchanged for more. Use list_discord_channel_messages for history and follow
+its next_before until null. Use get_discord_channel_message to get fresh
+original Discord attachment URLs when a previous URL has expired. Pass the
+thread ID as channel_id when reading thread messages.
+
 ## Run
 
 ```sh

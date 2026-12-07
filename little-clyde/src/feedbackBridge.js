@@ -2,6 +2,8 @@ const http=require("node:http");
 const {timingSafeEqual}=require("node:crypto");
 const {buildFeedbackPayload,SUCCESS_EMOJI}=require("./discordFeedback");
 const {hasBug,ownBug,threadScope,collectForum}=require("./forumFeedback");
+const {readAssetThreadPage}=require("./assetThread");
+const {DiscordReadError,readDiscordPath}=require("./discordRead");
 const BUG_EMOJI="\u{1FAB2}";
 async function snapshotMessage(message, config, relatedThread) {
   const attachments = [...(message.attachments?.values?.() || [])].map(a => ({
@@ -69,5 +71,23 @@ async function markSelected(client,feedbackClient,id){const {status,source,chann
  try{if(!status.manual_trigger_id&&!hasBug(message))await message.react(BUG_EMOJI);result.bug_marked=hasBug(message)||!status.manual_trigger_id}catch{return {...result,error:"Bug reaction failed; retry intake"}}
  try{await target.react(SUCCESS_EMOJI);result.check_marked=true}catch{result.error="Check reaction failed; retry intake"};return result}
 async function sourceCatalog(client){const items=[];for(const guild of client.guilds.cache.values()){const channels=await guild.channels.fetch();for(const c of channels.values()){if(!c||![0,5,15].includes(c.type))continue;const p=c.permissionsFor(client.user);items.push({id:c.id,guildId:guild.id,kind:c.type===15?"discord_forum":"discord_text",name:c.name,parentId:c.parentId,canRead:Boolean(p?.has(["ViewChannel","ReadMessageHistory"])),canReact:Boolean(p?.has("AddReactions"))})}}return {items}}
-function startFeedbackBridge(client,feedbackClient,config,logger=console,listenPort=9992){const token=config.feedbackIngestToken;if(!token||token.length<32){logger.error("Feedback bridge disabled: token unavailable");return null};const expected=Buffer.from(`Bearer ${token}`);const server=http.createServer(async(req,res)=>{const supplied=Buffer.from(req.headers.authorization||"");const send=(status,value)=>{res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value))};if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return send(401,{error:"unauthorized"});if(req.headers.origin)return send(403,{error:"browser origins forbidden"});try{const u=new URL(req.url,"http://127.0.0.1");if(req.method==="GET"&&u.pathname==="/source-catalog")return send(200,await sourceCatalog(client));if(req.method==="GET"&&u.pathname==="/batch"){const source=(await feedbackClient.syncSources()).items.find(s=>s.id===u.searchParams.get("source_id")&&s.enabled);if(!source)return send(404,{error:"source disabled or unknown"});const batch=await collectBatch(client,config,source,Date.parse(u.searchParams.get("from")),Date.parse(u.searchParams.get("to")));if(Buffer.byteLength(JSON.stringify(batch))>8*1024*1024)return send(413,{error:"batch exceeds limit",complete:false});return send(200,batch)}const m=/^\/messages\/(\d{1,22})\/(mark|preflight)$/.exec(u.pathname);if(m&&req.method==="GET"&&m[2]==="preflight")return send(200,await preflightSelected(client,feedbackClient,m[1]));if(m&&req.method==="POST"&&m[2]==="mark")return send(200,await markSelected(client,feedbackClient,m[1]));return send(404,{error:"not found"})}catch{return send(502,{error:"Discord bridge operation failed",complete:false})}});server.requestTimeout=125000;server.headersTimeout=5000;server.on("error",e=>logger.error("Bridge listen failed",e.code));server.listen(listenPort,"127.0.0.1");return server}
+function startFeedbackBridge(client,feedbackClient,config,logger=console,listenPort=9992){const token=config.feedbackIngestToken;if(!token||token.length<32){logger.error("Feedback bridge disabled: token unavailable");return null};const expected=Buffer.from(`Bearer ${token}`);const server=http.createServer(async(req,res)=>{const supplied=Buffer.from(req.headers.authorization||"");const send=(status,value)=>{res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value))};if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return send(401,{error:"unauthorized"});if(req.headers.origin)return send(403,{error:"browser origins forbidden"});try{const u=new URL(req.url,"http://127.0.0.1");
+    if (req.method === "GET" && u.pathname.startsWith("/discord-read/")) {
+      try {
+        return send(200, await readDiscordPath(client, config.discordReadGuildId, u));
+      } catch (error) {
+        if (error instanceof DiscordReadError) return send(error.status, {error: error.message});
+        throw error;
+      }
+    }
+    const assetRoute = /^\/asset-threads\/(\d{1,22})\/messages$/.exec(u.pathname);
+    if (req.method === "GET" && assetRoute) {
+      const before = u.searchParams.get("before");
+      if (before !== null && !/^\d{1,22}$/.test(before)) {
+        return send(400, { error: "invalid message cursor" });
+      }
+      const page = await readAssetThreadPage(client, config.assetThreadScope, assetRoute[1], before);
+      return page ? send(200, page) : send(404, { error: "asset thread not configured" });
+    }
+    if(req.method==="GET"&&u.pathname==="/source-catalog")return send(200,await sourceCatalog(client));if(req.method==="GET"&&u.pathname==="/batch"){const source=(await feedbackClient.syncSources()).items.find(s=>s.id===u.searchParams.get("source_id")&&s.enabled);if(!source)return send(404,{error:"source disabled or unknown"});const batch=await collectBatch(client,config,source,Date.parse(u.searchParams.get("from")),Date.parse(u.searchParams.get("to")));if(Buffer.byteLength(JSON.stringify(batch))>8*1024*1024)return send(413,{error:"batch exceeds limit",complete:false});return send(200,batch)}const m=/^\/messages\/(\d{1,22})\/(mark|preflight)$/.exec(u.pathname);if(m&&req.method==="GET"&&m[2]==="preflight")return send(200,await preflightSelected(client,feedbackClient,m[1]));if(m&&req.method==="POST"&&m[2]==="mark")return send(200,await markSelected(client,feedbackClient,m[1]));return send(404,{error:"not found"})}catch{return send(502,{error:"Discord bridge operation failed",complete:false})}});server.requestTimeout=125000;server.headersTimeout=5000;server.on("error",e=>logger.error("Bridge listen failed",e.code));server.listen(listenPort,"127.0.0.1");return server}
 module.exports={BUG_EMOJI,snapshotMessage,scopedChannel,collectBatch,markSelected,preflightSelected,sourceCatalog,startFeedbackBridge};

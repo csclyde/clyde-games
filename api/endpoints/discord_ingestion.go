@@ -43,6 +43,12 @@ type discordSnapshot struct {
 	} `json:"trigger_message"`
 }
 
+type discordBotHTTPError int
+
+func (status discordBotHTTPError) Error() string {
+	return fmt.Sprintf("Little Clyde returned HTTP %d", int(status))
+}
+
 func discordBotCall(ctx context.Context, method, path string, body interface{}, out interface{}) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -72,7 +78,7 @@ func discordBotCall(ctx context.Context, method, path string, body interface{}, 
 		return fmt.Errorf("invalid Little Clyde response")
 	}
 	if res.StatusCode != 200 {
-		return fmt.Errorf("Little Clyde returned HTTP %d", res.StatusCode)
+		return discordBotHTTPError(res.StatusCode)
 	}
 	return nil
 }
