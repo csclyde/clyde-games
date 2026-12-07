@@ -25,9 +25,10 @@ type marketingImpactObservation struct {
 }
 
 type marketingImpactSummary struct {
-	Level  int    `json:"level"`
-	AsOf   string `json:"as_of,omitempty"`
-	Metric string `json:"metric,omitempty"`
+	Level   int    `json:"level"`
+	AsOf    string `json:"as_of,omitempty"`
+	Metric  string `json:"metric,omitempty"`
+	Project string `json:"project,omitempty"`
 }
 
 type marketingImpactDetail struct {
@@ -168,6 +169,42 @@ func summarizeImpact(detail marketingImpactDetail, target models.MarketingTarget
 	return score
 }
 
+// Keep the existing reach bands, but let evidence from any game earn the
+// target's score. Never sum counts across placements or across games.
+func sharedMarketingImpact(byGame map[string]marketingImpactSummary) marketingImpactSummary {
+	var score marketingImpactSummary
+	for _, project := range marketingImpactProjects {
+		candidate := byGame[project]
+		if candidate.Level > score.Level || (candidate.Level > 0 && candidate.Level == score.Level && candidate.AsOf > score.AsOf) {
+			score = candidate
+			score.Project = project
+		}
+	}
+	return score
+}
+
+var marketingImpactProjects = []string{marketingProject, marketingNecrovale, marketingProdigy}
+
+func readSharedMarketingImpact(db *gorm.DB, ids []uint) (map[string]map[uint]marketingImpactDetail, error) {
+	out := make(map[string]map[uint]marketingImpactDetail, len(marketingImpactProjects))
+	for _, project := range marketingImpactProjects {
+		saved, err := readMarketingImpact(db, project, ids)
+		if err != nil {
+			return nil, err
+		}
+		out[project] = saved
+	}
+	return out, nil
+}
+
+func summarizeSharedMarketingImpact(byGame map[string]map[uint]marketingImpactDetail, target models.MarketingTarget) marketingImpactSummary {
+	summaries := make(map[string]marketingImpactSummary, len(byGame))
+	for project, facts := range byGame {
+		summaries[project] = summarizeImpact(facts[target.ID], target)
+	}
+	return sharedMarketingImpact(summaries)
+}
+
 func decodeImpact(row models.MarketingTargetImpact) (marketingImpactDetail, error) {
 	detail := marketingImpactDetail{Version: row.Version, Items: []marketingImpactObservation{}}
 	if row.Observations == "" {
@@ -265,10 +302,9 @@ func saveMarketingImpact(c *gin.Context) {
 		return
 	}
 	var detail marketingImpactDetail
-	var target models.MarketingTarget
+	var impact marketingImpactSummary
 	err := marketingDB(c).Transaction(func(tx *gorm.DB) error {
-		var err error
-		target, err = readTarget(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+		target, err := readTarget(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id)
 		if err != nil {
 			return err
 		}
@@ -308,12 +344,21 @@ func saveMarketingImpact(c *gin.Context) {
 		current.Version++
 		detail = marketingImpactDetail{Version: current.Version, Items: *in.Items}
 		if project := marketingProjectFor(c); project != marketingProject {
-			return saveTargetGameFact(tx, project, marketingFactImpact, id, current.Version, current.Observations, creating)
+			err = saveTargetGameFact(tx, project, marketingFactImpact, id, current.Version, current.Observations, creating)
+		} else if creating {
+			err = tx.Create(&current).Error
+		} else {
+			err = tx.Save(&current).Error
 		}
-		if creating {
-			return tx.Create(&current).Error
+		if err != nil {
+			return err
 		}
-		return tx.Save(&current).Error
+		observations, err := readSharedMarketingImpact(tx, []uint{id})
+		if err != nil {
+			return err
+		}
+		impact = summarizeSharedMarketingImpact(observations, target)
+		return nil
 	})
 	switch {
 	case errors.Is(err, errImpactVersion):
@@ -323,6 +368,6 @@ func saveMarketingImpact(c *gin.Context) {
 	case err != nil:
 		marketingTargetError(c, err)
 	default:
-		c.JSON(200, gin.H{"impact": summarizeImpact(detail, target), "impact_evidence": detail})
+		c.JSON(200, gin.H{"impact": impact, "impact_evidence": detail})
 	}
 }

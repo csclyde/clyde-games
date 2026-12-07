@@ -201,14 +201,16 @@ func targetPrivateDetails(db *gorm.DB, project string, target models.MarketingTa
 		out.Platform = fields.Platform
 		out.ResearchReady = out.Research != nil && target.CheckedAt != nil && target.ResearchURL == creatorResearchKey(person)
 	}
-	for _, game := range []string{marketingProject, marketingNecrovale, marketingProdigy} {
+	scores := make(map[string]marketingImpactSummary, len(marketingImpactProjects))
+	for _, game := range marketingImpactProjects {
 		activity, err := targetActivity(db, game, target)
 		if err != nil {
 			return out, err
 		}
 		out.GameActivity[game] = activity
+		scores[game] = activity.Impact
 		if game == project {
-			out.Evidence, out.History, out.Impact, out.ImpactEvidence, out.SteamAttribution = activity.Evidence, activity.History, activity.Impact, activity.ImpactEvidence, activity.SteamAttribution
+			out.Evidence, out.History, out.ImpactEvidence, out.SteamAttribution = activity.Evidence, activity.History, activity.ImpactEvidence, activity.SteamAttribution
 			if out.History != nil {
 				coverage := ""
 				if out.Evidence != nil {
@@ -218,6 +220,7 @@ func targetPrivateDetails(db *gorm.DB, project string, target models.MarketingTa
 			}
 		}
 	}
+	out.Impact = sharedMarketingImpact(scores)
 	return out, nil
 }
 
@@ -289,7 +292,7 @@ func listMarketingTargets(c *gin.Context) {
 	for _, target := range targets {
 		ids = append(ids, target.ID)
 	}
-	impact, err := readMarketingImpact(marketingDB(c), marketingProjectFor(c), ids)
+	impact, err := readSharedMarketingImpact(marketingDB(c), ids)
 	if err != nil {
 		marketingDBError(c, err)
 		return
@@ -318,7 +321,7 @@ func listMarketingTargets(c *gin.Context) {
 			summary.CreatorPlatform = platforms[target.ID]
 			summary.Platform = summary.CreatorPlatform
 		}
-		summary.Impact = summarizeImpact(impact[target.ID], target)
+		summary.Impact = summarizeSharedMarketingImpact(impact, target)
 		summary.NewStatus = marketingHistorySummary(target, history[target.ID], coverage[target.ID])
 		summary.Research = nil
 		out = append(out, summary)

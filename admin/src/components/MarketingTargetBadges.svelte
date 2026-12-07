@@ -3,7 +3,7 @@
  export let target;
 </script>
 
-<span class={'badge impact level-'+impactLevel(target)}><span class="screen-reader">Impact: </span>{impactLabel(target)}</span>
+<span class={'badge impact level-'+impactLevel(target)}><span class="screen-reader">Impact across all games: </span>{impactLabel(target)}</span>
 {#if target.new_status?.is_new}
  <span class="badge new" title={target.new_status.label}>New<span class="screen-reader"> · {target.new_status.label}</span></span>
 {/if}

@@ -52,17 +52,45 @@ func TestMarketingSharedCatalogAndGamePipeline(t *testing.T) {
 		list := parsePipelineResponse[struct {
 			Targets []marketingTargetView `json:"targets"`
 		}](t, call(game, "GET", "/targets", "", 200))
-		if len(list.Targets) != 1 || list.Targets[0].ID != target.ID {
+		if len(list.Targets) != 1 || list.Targets[0].ID != target.ID ||
+			list.Targets[0].Impact.Level != 1 || list.Targets[0].Impact.Project != marketingProject {
 			t.Fatalf("%s catalog duplicated or missing: %+v", game, list)
 		}
 	}
 	detail := parsePipelineResponse[marketingTargetView](t, call(marketingProdigy, "GET", targetPath, "", 200))
-	if detail.Evidence.Coverage.Status != "no_result" || detail.History != nil || detail.ImpactEvidence.Version != 0 ||
+	if detail.Impact.Level != 1 || detail.Impact.Project != marketingProject || detail.Evidence.Coverage.Status != "no_result" || detail.History != nil || detail.ImpactEvidence.Version != 0 ||
 		detail.GameActivity[marketingProject].Evidence.Coverage.Status != "covered" ||
 		detail.GameActivity[marketingProject].ImpactEvidence.Version != 1 ||
 		detail.GameActivity[marketingNecrovale].History.OutreachStatus != "contacted" ||
 		detail.GameActivity[marketingNecrovale].Evidence.Coverage.Status != "not_checked" {
 		t.Fatalf("Game evidence bled across games: %+v", detail.GameActivity)
+	}
+
+	call(marketingNecrovale, "PUT", targetPath+"/creator-evidence", `{"version":0,"coverage":{"status":"covered","checked_at":"2026-01-03","items":[{"title":"Necrovale review","url":"https://youtu.be/ABCDEFGHIJK","date":"2026-01-02","format":"video"}]}}`, 200)
+	type impactSave struct {
+		Impact   marketingImpactSummary `json:"impact"`
+		Evidence marketingImpactDetail  `json:"impact_evidence"`
+	}
+	saved := parsePipelineResponse[impactSave](t, call(marketingNecrovale, "PUT", targetPath+"/impact", `{"version":0,"observations":[{"metric":"youtube_views","url":"https://youtu.be/ABCDEFGHIJK","title":"Necrovale review","observed_on":"2026-01-04","value":12000,"scope":"shared"}]}`, 200))
+	if saved.Impact.Level != 1 || saved.Impact.Project != marketingProject || saved.Evidence.Version != 1 {
+		t.Fatalf("Mixed-game count scored or original score lost: %+v", saved)
+	}
+	saved = parsePipelineResponse[impactSave](t, call(marketingNecrovale, "PUT", targetPath+"/impact", `{"version":1,"observations":[{"metric":"youtube_views","url":"https://youtu.be/ABCDEFGHIJK","title":"Necrovale review","observed_on":"2026-01-05","value":12500,"scope":"dedicated"}]}`, 200))
+	if saved.Impact.Level != 3 || saved.Impact.Project != marketingNecrovale || saved.Evidence.Version != 2 {
+		t.Fatalf("Cross-game contribution not reflected in save: %+v", saved)
+	}
+	for _, game := range marketingImpactProjects {
+		list := parsePipelineResponse[struct {
+			Targets []marketingTargetView `json:"targets"`
+		}](t, call(game, "GET", "/targets", "", 200))
+		detail := parsePipelineResponse[marketingTargetView](t, call(game, "GET", targetPath, "", 200))
+		if len(list.Targets) != 1 || list.Targets[0].Impact != saved.Impact || detail.Impact != saved.Impact ||
+			detail.GameActivity[marketingProject].ImpactEvidence.Version != 1 ||
+			detail.GameActivity[marketingNecrovale].ImpactEvidence.Version != 2 ||
+			detail.GameActivity[marketingProdigy].ImpactEvidence.Version != 0 ||
+			detail.ImpactEvidence.Version != detail.GameActivity[game].ImpactEvidence.Version {
+			t.Fatalf("%s shared score or game-scoped evidence is wrong: %+v", game, detail)
+		}
 	}
 
 	beats := map[string]marketingBeatView{}

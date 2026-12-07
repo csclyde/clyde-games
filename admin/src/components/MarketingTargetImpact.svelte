@@ -7,16 +7,19 @@
  const count=new Intl.NumberFormat();
  const shown=n=>n==null?'Unavailable':count.format(n);
  $: impact=target.impact||{level:0};
- $: items=target.impact_evidence?.items||[];
+ $: groups=Object.entries(target.game_activity || {[project]:target})
+    .map(([game,activity])=>({game,items:activity.impact_evidence?.items||[]}))
+    .filter(group=>group.items.length);
  $: steam=target.steam_attribution;
 </script>
 
 <section aria-label="Target impact">
- <h3>Impact</h3>
+ <h3>Impact across all games</h3>
  <p><strong>{levels[impact.level]}{impact.level?' · '+impact.level+'/3':''}</strong>
-  {#if impact.as_of} · {metrics[impact.metric]} observed {impact.as_of}{/if}
+  {#if impact.as_of} · {metrics[impact.metric]} observed {impact.as_of}{#if impact.project} ({marketingProjectName(impact.project)}){/if}{/if}
  </p>
- {#if items.length}
+ {#each groups as {game,items} (game)}
+  <h4>{marketingProjectName(game)}</h4>
   <ul>
    {#each items as item (item.url)}
     <li>
@@ -29,10 +32,10 @@
     </li>
    {/each}
   </ul>
- {:else}<p>No measured {marketingProjectName(project)} observations saved.</p>{/if}
+ {:else}<p>No measured observations saved for this target.</p>{/each}
  <details>
   <summary>How reach is scored</summary>
-  <p>The strongest measured item for {marketingProjectName(project)} sets the score. Counts are snapshots on the dates shown. Repeat uploads, cross-posts and overlapping audiences are never added together.</p>
+  <p>The strongest measured item across all games sets the target’s shared score. Counts are snapshots on the dates shown. Repeat uploads, cross-posts and overlapping audiences are never added together.</p>
   <dl>
    <div><dt>YouTube video views</dt><dd>OK at 1,000 · Great at 10,000</dd></div>
    <div><dt>YouTube Shorts views</dt><dd>OK at 3,000 · Great at 30,000</dd></div>
@@ -40,7 +43,7 @@
   </dl>
   <p>Measured counts below OK are Low. Missing counts stay unscored. Reddit scores can fluctuate.</p>
  </details>
- <h4>Steamworks attribution</h4>
+ <h4>Steamworks attribution ({marketingProjectName(project)})</h4>
  {#if steam}
   <p>Matched placement reports, {steam.start_date} through {steam.end_date}. Attribution is shown separately from reach.</p>
   <dl>

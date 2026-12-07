@@ -298,7 +298,7 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 		q, err := marketingQuery(a.AfterID, false)
 		return marketingOperation{Method: "GET", Path: p + q}, err
 	})
-	marketingTool(s, b, "marketing_get_target", "Read one shared target including general research and game-labeled coverage, outreach history and impact. Contact addresses are restricted to the portal.", true, func(a marketingTargetArgs) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_get_target", "Read one shared target including the shared impact score and game-labeled coverage, outreach and measured evidence. Contact addresses are restricted to the portal.", true, func(a marketingTargetArgs) (marketingOperation, error) {
 		p, e := checkedMarketingPaths(a.Project, "/targets/%d", a.TargetID)
 		return marketingOperation{Method: "GET", Path: p}, e
 	})
@@ -404,7 +404,7 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 		p, e := checkedMarketingPaths(a.Project, "/targets/%d/creator-evidence", a.TargetID)
 		return marketingOperation{Method: "PUT", Path: p, Body: a}, e
 	})
-	marketingTool(s, b, "marketing_save_target_impact", "Save dated measured observations for a target. Start with marketing_get_target for the current impact_evidence version and observations. Use one row per source permalink. Keep unknown counts null and mixed-game views shared. This never sends anything or updates creator replies, coverage or Steamworks attribution.", false, func(a marketingImpactWrite) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_save_target_impact", "Save dated measured observations for a target in one game. Valid dedicated evidence contributes to the shared score across all games. Read the selected game’s current impact_evidence version and retain its earlier distinct sources. Use one row per source permalink. Keep unknown counts null and mixed-game views shared. This never sends anything or updates creator replies, coverage or Steamworks attribution.", false, func(a marketingImpactWrite) (marketingOperation, error) {
 		if a.Version == nil || a.Observations == nil || len(*a.Observations) > 24 {
 			return marketingOperation{}, fmt.Errorf("supply the current impact version and up to 24 observations")
 		}
