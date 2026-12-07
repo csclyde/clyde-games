@@ -12,7 +12,7 @@ Codex does research and first drafts through the authenticated MCP. It does not 
 
 ## Pilot
 
-From a Codex session in this checkout, invoke `$marketing-prepare-beat` (repo skill at `.agents/skills/marketing-prepare-beat/`). For a separate worktree, install the same skill folders into the user skill directory (`$HOME/.agents/skills`). Name one hook and provide an approved Obscura project or source clips. Reuse the shared target IDs. Select up to three fitting placements and produce one MP4 and one GIF. Check exact output IDs and current files; keep the placement-to-output manifest alongside the local project.
+From a Codex session in this checkout, invoke `$marketing-prepare-beat` (repo skill at `.agents/skills/marketing-prepare-beat/`). For a separate worktree, install the same skill folders into the user skill directory (`$HOME/.agents/skills`). Name one hook and provide an approved Obscura project or source clips. Reuse the shared target IDs. Select up to three fitting placements and save the brief and drafts. Then invoke `$marketing-create-media` to launch the approved game, capture the exact game window, assemble the edit, and export an MP4 and GIF locally. Check exact output IDs and current files; keep the placement-to-output manifest alongside the local project.
 
 After real distribution, invoke `$marketing-review-beat` for the beat ID. Read the stored publication and dated evidence, record observed placement results, and save a summary for the beat and reusable facts for the target. Unknown metrics remain unknown. Keep email bodies and private links out of research fields.
 

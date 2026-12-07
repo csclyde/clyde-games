@@ -59,6 +59,9 @@ func TestMarketingTargetImpactRoutes(t *testing.T) {
 	if err := models.MigrateMarketing(db); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Create(&models.Project{ID: marketingProject, Name: "Cursemark", SteamAppID: marketingSteamApp(marketingProject)}).Error; err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PORTAL_AUTH_MODE", "legacy")
 	t.Setenv("ADMIN_API_TOKEN", strings.Repeat("a", 36))
 	router := gin.New()

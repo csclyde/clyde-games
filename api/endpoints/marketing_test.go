@@ -102,7 +102,13 @@ func TestMarketingHTTPAndSteamworks(t *testing.T) {
 	call("POST", targetsPath, map[string]string{"name": "Roguelites", "url": "https://old.reddit.com/r/RogueLites/?utm_source=test"}, true, 201, &target)
 	call("POST", targetsPath, map[string]string{"name": "Second target", "url": "https://x.com/"}, true, 201, &other)
 	call("POST", targetsPath, map[string]string{"name": "Duplicate", "url": "https://www.reddit.com/r/roguelites"}, true, 409, nil)
-	call("GET", "/marketing/necrovale/targets", nil, true, 404, nil)
+	var shared struct {
+		Targets []marketingTargetView `json:"targets"`
+	}
+	call("GET", "/marketing/necrovale/targets", nil, true, 200, &shared)
+	if len(shared.Targets) != 2 || shared.Targets[0].ID != target.ID || shared.Targets[1].ID != other.ID {
+		t.Fatalf("Necrovale must see the same shared target IDs: %+v", shared.Targets)
+	}
 	targetPath := fmt.Sprintf("%s/%d", targetsPath, target.ID)
 	linkPath := fmt.Sprintf("%s/targets/%d", path, target.ID)
 	otherPath := fmt.Sprintf("%s/targets/%d", path, other.ID)
