@@ -50,6 +50,11 @@ func TestIngestionToolsAreNarrowAndPreserveWriteBodies(t *testing.T) {
 		{"intake_discord_feedback", map[string]interface{}{"id": "1406020405231353938"}, "POST /internal/mcp/discord/messages/1406020405231353938/intake"},
 		{"set_discord_feedback_disposition", map[string]interface{}{"id": "1406020405231353938", "disposition": "noise", "note": "greeting", "revision": 0}, "POST /internal/mcp/discord/messages/1406020405231353938/disposition"},
 		{"triage_feedback", map[string]interface{}{"id": 12, "state": "reviewed", "note": "translated", "translated": "The game freezes."}, "POST /internal/mcp/feedback/12/triage"},
+		{"list_discord_channels", map[string]interface{}{}, "POST /internal/mcp/discord/live/channels"},
+		{"list_discord_threads", map[string]interface{}{"channel_id": "123", "mode": "archived"}, "POST /internal/mcp/discord/live/threads"},
+		{"list_discord_channel_messages", map[string]interface{}{"channel_id": "123", "since": "2026-12-04T00:00:00Z", "before": "456"}, "POST /internal/mcp/discord/live/history"},
+		{"get_discord_message", map[string]interface{}{"url": "https://discord.com/channels/111/123/456"}, "POST /internal/mcp/discord/live/get"},
+		{"send_discord_message", map[string]interface{}{"channel_id": "123", "text": "  @everyone hello", "request_id": "test-request-nonce"}, "POST /internal/mcp/discord/live/send"},
 	}
 	for i, tc := range tests {
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
@@ -60,7 +65,7 @@ func TestIngestionToolsAreNarrowAndPreserveWriteBodies(t *testing.T) {
 			t.Fatalf("%s route %s", tc.name, paths[i])
 		}
 	}
-	if bodies[5]["translated"] != "The game freezes." || bodies[4]["disposition"] != "noise" {
+	if bodies[5]["translated"] != "The game freezes." || bodies[4]["disposition"] != "noise" || bodies[8]["before"] != "456" || bodies[10]["text"] != "  @everyone hello" {
 		t.Fatal("write body lost")
 	}
 	calls := len(paths)
@@ -71,6 +76,7 @@ func TestIngestionToolsAreNarrowAndPreserveWriteBodies(t *testing.T) {
 		{"intake_discord_feedback", map[string]interface{}{"id": "../123"}},
 		{"set_discord_feedback_disposition", map[string]interface{}{"id": "123", "disposition": "delete", "note": ""}},
 		{"triage_feedback", map[string]interface{}{"id": 12, "state": "resolved", "note": ""}},
+		{"send_discord_message", map[string]interface{}{"channel_id": "123", "text": "test", "request_id": "too-short"}},
 	} {
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
 		if err != nil {

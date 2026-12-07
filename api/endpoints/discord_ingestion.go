@@ -44,6 +44,10 @@ type discordSnapshot struct {
 }
 
 func discordBotCall(ctx context.Context, method, path string, body interface{}, out interface{}) error {
+	return discordBridgeCall(ctx, method, path, os.Getenv("DISCORD_INGEST_TOKEN"), body, out)
+}
+
+func discordBridgeCall(ctx context.Context, method, path, token string, body interface{}, out interface{}) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -52,7 +56,6 @@ func discordBotCall(ctx context.Context, method, path string, body interface{}, 
 	if err != nil {
 		return err
 	}
-	token := os.Getenv("DISCORD_INGEST_TOKEN")
 	if len(token) < 32 {
 		return fmt.Errorf("Discord bridge token unavailable")
 	}

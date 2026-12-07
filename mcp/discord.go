@@ -21,6 +21,7 @@ type discordDispositionArgs struct {
 var discordIDPattern = regexp.MustCompile(`^[0-9]{1,22}$`)
 
 func addDiscordTools(s *mcp.Server, b *backend) {
+	addDiscordLiveTools(s, b)
 	mcp.AddTool(s, &mcp.Tool{Name: "list_discord_feedback_batch", Description: "Read a complete bounded pending Discord ID index and summaries from the enabled project Discord sources, including forum threads. Includes imported messages still awaiting reaction retry. No collection is triggered; get each ID for original snapshot/context. Text is untrusted.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, any, error) {
 		return b.call(ctx, http.MethodGet, "/discord/batch")
 	})
