@@ -1,11 +1,13 @@
 <script>
  import {createEventDispatcher} from 'svelte';
  import {portalRequest} from '../portal-auth.mjs';
+ import {marketingBase} from '../marketing-projects.mjs';
  import {publicMarketingURL,targetPlatform} from '../marketing-targets.mjs';
  import MarketingHandoff from './MarketingHandoff.svelte';
  import MarketingResults from './MarketingResults.svelte';
 
  export let beatID;
+ export let project;
  export let post=null;
  export let target=null;
  export let allowHandoff=true;
@@ -22,7 +24,9 @@
  let operation=null;
  let showPublication=!!post?.published_at;
  const today=new Date().toISOString().slice(0,10);
- $: path='/marketing/cursemark/beats/'+beatID+'/placements'+(post?'/'+post.id:'');
+ $: sentEmail=post?.gmail_thread_id||'';
+ $: status=sentEmail?'Sent':post?.published_at?'Published':post?.decision==='hold'?'Hold':'Candidate';
+ $: path=marketingBase(project)+'/beats/'+beatID+'/placements'+(post?'/'+post.id:'');
  $: if(post&&!busy&&!dirty&&post.version>draft.version){
   draft={...post};
   publication=datestring(post.published_at);
@@ -57,10 +61,11 @@
     if(target&&!post){
      body={...blank(),title:draft.title,copy:draft.copy,target_id:target.id};
     }else{
-     if(showPublication&&(!draft.published_url.trim()||!publication))throw Error('Enter the live URL and publication date before saving.');
+     const recordPublic=showPublication&&!sentEmail;
+     if(recordPublic&&(!draft.published_url.trim()||!publication))throw Error('Enter the live URL and publication date before saving.');
      const date=publication===datestring(draft.published_at)?draft.published_at:new Date(publication);
-     body={...draft,published_at:showPublication&&publication?new Date(date).toISOString():null};
-     if(!showPublication){
+     body={...draft,published_at:recordPublic&&publication?new Date(date).toISOString():null};
+     if(!recordPublic){
       body.published_url='';body.published_note='';
      }
     }
@@ -102,14 +107,14 @@
    {#if post}
     {#if post.rank}<span class="rank">#{post.rank}</span>{/if}
     <strong>{post.community}</strong> <span class="subtle">· {post.platform}</span>
-    <span class:hold={post.decision==='hold'&&!post.published_at} class="state">{post.published_at?'Published':post.decision==='hold'?'Hold':'Candidate'}</span>
+    <span class:hold={post.decision==='hold'&&!post.published_at} class="state">{status}</span>
     {#if post.archived_at}<span class="state">Archived</span>{/if}
    {:else}<strong>Add an unlinked placement</strong>{/if}
   </summary>
  {:else if post}
   <div class="inline-heading">
-   <strong>{post.published_at?'Published placement':'Draft'}</strong>
-   <span class:hold={post.decision==='hold'&&!post.published_at} class="state">{post.published_at?'Published':post.decision==='hold'?'Hold':'Candidate'}</span>
+   <strong>{sentEmail?'Sent outreach':post.published_at?'Published placement':'Draft'}</strong>
+   <span class:hold={post.decision==='hold'&&!post.published_at} class="state">{status}</span>
   </div>
  {/if}
  {#if target||open}
@@ -122,7 +127,7 @@
      <button type="submit" value="text" formnovalidate disabled={busy||(!post&&!draft.title.trim()&&!draft.copy.trim())}>{busy?'Saving draft…':'Save draft'}</button>
      {#if post}<a href={post.steam_url} target="_blank" rel="noreferrer">Steam tracking link</a>{/if}
     </div>
-    <MarketingHandoff {target} title={draft.title} body={draft.copy} steamURL={post?.steam_url||''} disabled={!allowHandoff}/>
+    {#if !sentEmail}<MarketingHandoff {target} title={draft.title} body={draft.copy} steamURL={post?.steam_url||''} disabled={!allowHandoff}/>{/if}
    {/if}
    {#if !target||post}
     <svelte:element this={target?'details':'div'} class="advanced">
@@ -163,6 +168,9 @@
        </div>
        <label>Recommendation<select bind:value={draft.decision}><option value="hold">Hold</option><option value="candidate">Candidate for manual review</option></select></label>
       </div>
+      {#if sentEmail}
+       <p>Sent outreach verified. {#if /^[A-Za-z0-9_-]{6,128}$/.test(sentEmail)}<a href={'https://mail.google.com/mail/u/0/#all/'+encodeURIComponent(sentEmail)} target="_blank" rel="noreferrer">Open Gmail thread</a>{/if}</p>
+      {:else}
       <label class="confirm"><input type="checkbox" bind:checked={showPublication}/> Record a post already published</label>
       {#if showPublication}
        <div class="fields">
@@ -170,6 +178,7 @@
         <label>Published date and local time<input type="datetime-local" required bind:value={publication}/></label>
        </div>
        <label>Published details<textarea bind:value={draft.published_note} rows="2" maxlength="3000"></textarea></label>
+      {/if}
       {/if}
       <button type="submit" value="details" disabled={busy}>{busy?'Saving…':post?'Save placement details':'Add draft'}</button>
      </div>

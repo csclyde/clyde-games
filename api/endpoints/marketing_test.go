@@ -53,7 +53,7 @@ func TestMarketingHTTPAndSteamworks(t *testing.T) {
 		}
 	}
 	call("GET", base+"/beats", nil, false, 401, nil)
-	call("GET", "/marketing/necrovale/beats", nil, true, 404, nil)
+	call("GET", "/marketing/unknown/beats", nil, true, 404, nil)
 	call("POST", "/marketing/farm-builder/reports", nil, true, 404, nil)
 	const beatsPath = base + "/beats"
 	call("POST", beatsPath, map[string]any{"name": "Missing CTA", "brief": "Example"}, true, 400, nil)
@@ -88,7 +88,7 @@ func TestMarketingHTTPAndSteamworks(t *testing.T) {
 		t.Fatalf("Beat update did not persist: %+v", beat)
 	}
 	call("PUT", path, map[string]any{"name": beat.Name, "brief": "old", "call_to_action": "wishlist", "version": 1}, true, 409, nil)
-	stored, err := readMarketingBeat(db, legacy.ID)
+	stored, err := readMarketingBeat(db, marketingProject, legacy.ID)
 	expectedBrief := legacy.MarketingBrief
 	expectedBrief.Brief = beat.Brief
 	if err != nil || stored.MarketingBrief != expectedBrief {
@@ -151,7 +151,7 @@ func TestMarketingHTTPAndSteamworks(t *testing.T) {
 	}
 	const headers = "\ufeffApp ID,UTM Source,UTM Medium,UTM Campaign,UTM Content,Total Visits,Trusted Visits,Tracked Visits,Wishlists,Purchases,Activations\n"
 	csv := func(wishlists int) string {
-		return headers + fmt.Sprintf("3219180,clydegames,community,%s,%s,100,55,25,%d,0,\n", marketingCampaign(beat.ID), content, wishlists)
+		return headers + fmt.Sprintf("3219180,clydegames,community,%s,%s,100,55,25,%d,0,\n", marketingCampaign(marketingProject, beat.ID), content, wishlists)
 	}
 	importFile := func(start, end, data string, status int, duplicate bool) {
 		t.Helper()
@@ -234,7 +234,7 @@ func TestMarketingHTTPAndSteamworks(t *testing.T) {
 		wg.Add(1)
 		go func(start string) {
 			defer wg.Done()
-			_, _, err := saveMarketingReport(db, start, "2025-03-05", strings.Repeat("1", 64), nil)
+			_, _, err := saveMarketingReport(db, marketingProject, start, "2025-03-05", strings.Repeat("1", 64), nil)
 			errs <- err
 		}(start)
 	}

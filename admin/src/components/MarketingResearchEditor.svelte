@@ -1,7 +1,9 @@
 <script>
  import {createEventDispatcher} from 'svelte';
  import {portalRequest} from '../portal-auth.mjs';
+ import {marketingBase} from '../marketing-projects.mjs';
  export let target;
+ export let project;
  const changed=createEventDispatcher();
  const policyLabels={links:'Links',self_promotion:'Self-promotion',ai:'AI rules for publication',flair:'Flair',cadence:'Cadence'};
  let form=JSON.parse(JSON.stringify(target.research||{rules:{},sources:[],examples:[],hold:true}));
@@ -12,7 +14,7 @@
   const split=value=>value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
   try{
    const research={...form,sources:split(links),games_covered:split(games)};
-   const saved=await portalRequest('/marketing/cursemark/targets/'+target.id+'/research','PUT',{version:target.version,research});
+   const saved=await portalRequest(marketingBase(project)+'/targets/'+target.id+'/research','PUT',{version:target.version,research});
    changed('saved',saved);
   }catch(e){error=e.message;}
   finally{busy=false;}

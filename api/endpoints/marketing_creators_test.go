@@ -75,7 +75,7 @@ func TestMarketingCreatorImportAndPrivacy(t *testing.T) {
 	target := list.Targets[0]
 	one := fmt.Sprintf("%s/%d", path, target.ID)
 	route("GET", one, nil, "", "", 401)
-	route("GET", strings.Replace(one, "cursemark", "necrovale", 1), nil, "", admin, 404)
+	route("GET", strings.Replace(one, "cursemark", "farm-builder", 1), nil, "", admin, 404)
 	raw = route("GET", one, nil, "", admin, 200)
 	var detail marketingTargetView
 	if json.Unmarshal(raw, &detail) != nil || detail.Creator == nil || detail.Creator.Email != "mock-contact@example.invalid" ||

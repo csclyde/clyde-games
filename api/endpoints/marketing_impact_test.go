@@ -99,7 +99,7 @@ func TestMarketingTargetImpactRoutes(t *testing.T) {
 	route("PUT", one+"/impact", `{"version":0,"observations":[`+first+","+alias+"]}", 400)
 	wrong := strings.Replace(first, "/roguelites/", "/games/", 1)
 	route("PUT", one+"/impact", `{"version":0,"observations":[`+wrong+"]}", 400)
-	route("PUT", strings.Replace(one, "cursemark", "necrovale", 1)+"/impact", `{"version":0,"observations":[]}`, 404)
+	route("PUT", strings.Replace(one, "cursemark", "farm-builder", 1)+"/impact", `{"version":0,"observations":[]}`, 404)
 	zero := `{"version":0,"observations":[` + first + "]}"
 	route("PUT", one+"/impact", zero, 200)
 	route("PUT", one+"/impact", zero, 409)

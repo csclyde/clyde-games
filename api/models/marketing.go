@@ -54,6 +54,7 @@ type MarketingPlacement struct {
 	AI            bool       `json:"ai" gorm:"not null"`
 	SourceCited   bool       `json:"source_cited" gorm:"not null"`
 	PublishedAt   *time.Time `json:"published_at"`
+	GmailThreadID string     `json:"gmail_thread_id,omitempty" gorm:"type:varchar(128);not null;default:''"`
 	PublishedURL  string     `json:"published_url" gorm:"type:varchar(1000);not null"`
 	PublishedNote string     `json:"published_note" gorm:"type:text;not null"`
 	ArchivedAt    *time.Time `json:"archived_at"`
@@ -142,8 +143,34 @@ type MarketingBeatTarget struct {
 	TargetID uint `gorm:"primaryKey;autoIncrement:false;index"`
 }
 
+// Observations and learnings are append-only, preserving the earlier record
+// when the same beat is reviewed again. Digest makes exact retries idempotent.
+type MarketingReview struct {
+	ID          uint   `gorm:"primaryKey"`
+	Project     string `gorm:"type:varchar(64);index:marketing_review_beat,priority:1;index:marketing_review_target,priority:1;not null"`
+	BeatID      uint   `gorm:"index:marketing_review_beat,priority:2;not null"`
+	PlacementID uint   `gorm:"not null;default:0"`
+	TargetID    uint   `gorm:"index:marketing_review_target,priority:2;not null;default:0"`
+	ObservedOn  string `gorm:"type:char(10);not null"`
+	Note        string `gorm:"type:text;not null"`
+	Metrics     string `gorm:"type:text;not null"`
+	Digest      string `gorm:"type:char(64);uniqueIndex;not null"`
+	CreatedAt   time.Time
+}
+
+// Game-specific evidence for a shared target. Existing Cursemark records remain
+// in their original tables so rollout need not move or rewrite any customer data.
+type MarketingTargetGameFact struct {
+	Project   string `gorm:"type:varchar(64);primaryKey;not null"`
+	TargetID  uint   `gorm:"primaryKey;autoIncrement:false;not null"`
+	Kind      string `gorm:"type:varchar(16);primaryKey;not null"`
+	Version   uint   `gorm:"not null"`
+	Data      string `gorm:"type:mediumtext;not null"`
+	UpdatedAt time.Time
+}
+
 func MigrateMarketing(db *gorm.DB) error {
 	return db.AutoMigrate(&MarketingBeat{}, &MarketingPlacement{}, &MarketingReport{}, &MarketingImport{},
 		&MarketingResult{}, &MarketingTarget{}, &MarketingBeatTarget{}, &MarketingCreator{}, &MarketingCreatorEvidence{},
-		&MarketingTargetImpact{}, &MarketingTargetHistory{})
+		&MarketingTargetImpact{}, &MarketingTargetHistory{}, &MarketingReview{}, &MarketingTargetGameFact{})
 }

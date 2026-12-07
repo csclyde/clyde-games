@@ -49,13 +49,13 @@ func marketingHistorySummary(target models.MarketingTarget, history marketingHis
 	return nil
 }
 
-func readMarketingHistory(db *gorm.DB, ids []uint) (map[uint]marketingHistoryView, error) {
+func readMarketingHistory(db *gorm.DB, project string, ids []uint) (map[uint]marketingHistoryView, error) {
 	out := make(map[uint]marketingHistoryView, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
-	var rows []models.MarketingTargetHistory
-	if err := db.Where("target_id IN ?", ids).Find(&rows).Error; err != nil {
+	rows, err := loadHistoryFacts(db, project, ids)
+	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -68,15 +68,30 @@ func readMarketingHistory(db *gorm.DB, ids []uint) (map[uint]marketingHistoryVie
 	return out, nil
 }
 
-func marketingCoveredStatuses(db *gorm.DB, ids []uint) (map[uint]string, error) {
+func marketingCoveredStatuses(db *gorm.DB, project string, ids []uint) (map[uint]string, error) {
 	out := make(map[uint]string, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
 	var rows []models.MarketingCreatorEvidence
-	if err := db.Select("target_id", "coverage").Where("target_id IN ?", ids).Find(&rows).Error; err != nil {
-		return nil, err
+	if project == marketingProject {
+		if err := db.Select("target_id", "coverage").Where("target_id IN ?", ids).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+	} else {
+		var facts []models.MarketingTargetGameFact
+		if err := targetGameFactQuery(db, project, marketingFactCoverage).Where("target_id IN ?", ids).Find(&facts).Error; err != nil {
+			return nil, err
+		}
+		for _, f := range facts {
+			var v storedCreatorFacts
+			if err := json.Unmarshal([]byte(f.Data), &v); err != nil {
+				return nil, err
+			}
+			rows = append(rows, models.MarketingCreatorEvidence{TargetID: f.TargetID, Coverage: v.Coverage})
+		}
 	}
+
 	for _, row := range rows {
 		if row.Coverage == "" {
 			continue
@@ -172,7 +187,13 @@ func saveMarketingHistory(c *gin.Context) {
 			return errMarketingHistoryInvalid
 		}
 		var row models.MarketingTargetHistory
-		err = tx.First(&row, id).Error
+		if marketingProjectFor(c) == marketingProject {
+			err = tx.First(&row, id).Error
+		} else {
+			fact, e := readTargetGameFact(tx, marketingProjectFor(c), marketingFactHistory, id)
+			err = e
+			row = models.MarketingTargetHistory{TargetID: fact.TargetID, Version: fact.Version, History: fact.Data}
+		}
 		creating := errors.Is(err, gorm.ErrRecordNotFound)
 		if creating {
 			row.TargetID = id
@@ -189,6 +210,9 @@ func saveMarketingHistory(c *gin.Context) {
 		row.History = string(raw)
 		row.Version++
 		view.Version = row.Version
+		if project := marketingProjectFor(c); project != marketingProject {
+			return saveTargetGameFact(tx, project, marketingFactHistory, id, row.Version, row.History, creating)
+		}
 		if creating {
 			return tx.Create(&row).Error
 		}

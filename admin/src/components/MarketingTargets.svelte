@@ -1,6 +1,7 @@
 <script>
  import {createEventDispatcher} from 'svelte';
  import {portalRequest} from '../portal-auth.mjs';
+ import {marketingBase,marketingProjectName} from '../marketing-projects.mjs';
  import {compareMarketingTargets,publicMarketingURL,targetPlatform} from '../marketing-targets.mjs';
  import MarketingOutreachStatus from './MarketingOutreachStatus.svelte';
  import MarketingCoverageHistory from './MarketingCoverageHistory.svelte';
@@ -8,15 +9,17 @@
  import MarketingTargetImpact from './MarketingTargetImpact.svelte';
  import MarketingTargetBadges from './MarketingTargetBadges.svelte';
  import MarketingResearchEditor from './MarketingResearchEditor.svelte';
+ import MarketingReviews from './MarketingReviews.svelte';
+ export let project;
  export let targets=[];
  export let pending=false;
  export let requestedTarget=null;
  const change=createEventDispatcher();
- const base='/marketing/cursemark/targets';
+ $: base=marketingBase(project)+'/targets';
  const policies={links:'Links',self_promotion:'Self-promotion',ai:'AI rules for publication',flair:'Flair',cadence:'Cadence'};
  const platforms={youtube:'YouTube',twitch:'Twitch',other:'Other'};
  const outreachLabels={contacted:'Contacted',inbound_first:'Creator or outlet contacted Casey first',none_found:'No prior outreach found',identity_unverified:'Outreach unknown · contact identity unverified',not_checked:'Outreach not checked'};
- const activityLabels={post_found:'Prior Casey post found',coverage_found:'Prior Cursemark coverage found',none_found:'No prior public activity found',not_checked:'Public activity not checked'};
+ const activityLabels={post_found:'Prior Casey post found',coverage_found:'Prior game coverage found',none_found:'No prior public activity found',not_checked:'Public activity not checked'};
  const coverageLabels={covered:'Covered before',self_reported:'Coverage self-reported',no_result:'No prior coverage found',inaccessible:'Coverage unknown · channel unavailable',not_checked:'Coverage not checked'};
  let query='',filter='all',selection=0,readID=0,detail=null,detailLoading=false;
  let handledTarget=null;
@@ -50,7 +53,7 @@
   finally{if(ticket===readID)detailLoading=false;}
  }
  function publish(target){
-  const {creator,research,creator_evidence,impact_evidence,steam_attribution,history,...summary}=target;
+  const {creator,research,creator_evidence,impact_evidence,steam_attribution,history,game_activity,...summary}=target;
   change('saved',summary);
  }
  async function save(){
@@ -112,7 +115,7 @@
  }
 </script>
 
-<section class="catalog" aria-label="Target catalog">
+<section class="catalog" aria-label="Shared target catalog">
  <aside class="card list" aria-label="Targets list">
   <div class="buttons">
    <button type="button" disabled={busy} on:click={()=>open()}>New Target</button>
@@ -184,11 +187,12 @@
      </dl>
     {:else if publicMarketingURL(detail.url)}<p><a href={publicMarketingURL(detail.url)} rel="noreferrer" target="_blank">{detail.url}</a></p>{/if}
     {#if detail.creator}<MarketingOutreachStatus target={detail}/>{/if}
-    <MarketingCoverageHistory target={detail}/>
-    {#if detail.creator}{#key detail.id}<MarketingCreatorEvidence target={detail} on:saved={creatorReportSaved}/>{/key}{/if}
+    <MarketingCoverageHistory {project} target={detail}/>
+    {#key detail.id}<MarketingReviews {project} targetID={detail.id}/>{/key}
+    {#if detail.creator}{#key detail.id}<MarketingCreatorEvidence {project} target={detail} on:saved={creatorReportSaved}/>{/key}{/if}
     {#if detail.history}
      <details aria-label="Prior outreach and coverage">
-      <summary>Prior activity</summary>
+      <summary>Prior activity · {marketingProjectName(project)}</summary>
       {#if detail.history.outreach_status!=='not_applicable'}
        <p>{detail.new_status?.label==='New contact'?'New contact · ':''}{outreachLabels[detail.history.outreach_status]}</p>
       {/if}
@@ -198,9 +202,9 @@
       {#if detail.history.sources?.length}<ul>{#each detail.history.sources as link}<li><a href={link} rel="noreferrer" target="_blank">{link}</a></li>{/each}</ul>{/if}
      </details>
     {/if}
-    <details class="evidence"><summary>Impact and attribution</summary><MarketingTargetImpact target={detail}/></details>
+    <details class="evidence"><summary>Impact and attribution</summary><MarketingTargetImpact {project} target={detail}/></details>
     {#if editingResearch}
-     {#key detail.id}<MarketingResearchEditor target={detail} on:saved={researchSaved} on:cancel={()=>editingResearch=false}/>{/key}
+     {#key detail.id}<MarketingResearchEditor {project} target={detail} on:saved={researchSaved} on:cancel={()=>editingResearch=false}/>{/key}
     {:else if detail.research}
      {@const snapshot=detail.research}
      <details class="evidence"><summary>Research {snapshot.hold?"· Hold":""}</summary>

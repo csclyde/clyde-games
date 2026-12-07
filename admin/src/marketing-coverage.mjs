@@ -1,4 +1,5 @@
 import {publicMarketingURL} from './marketing-targets.mjs';
+import {marketingProjects} from './marketing-projects.mjs';
 
 const metricLabels = {
   youtube_views: 'views', youtube_short_views: 'views', reddit_score: 'net score'
@@ -40,4 +41,16 @@ export function coverageHistory(target) {
     rows.set(key, row);
   }
   return Array.from(rows.values()).sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
+}
+
+// Evidence remains project-specific even when the target identity is shared.
+export function crossGameCoverage(target, currentProject) {
+  return marketingProjects.flatMap(project => {
+    const evidence = target.game_activity?.[project];
+    const scoped = project === currentProject
+      ? {...evidence, creator_evidence: target.creator_evidence ?? evidence?.creator_evidence,
+          impact_evidence: target.impact_evidence ?? evidence?.impact_evidence}
+      : evidence;
+    return scoped ? coverageHistory(scoped).map(row => ({...row, project})) : [];
+  }).sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
 }

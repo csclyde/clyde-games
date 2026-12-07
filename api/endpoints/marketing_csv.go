@@ -59,7 +59,7 @@ func marketingCSVCount(s string) (*uint64, error) {
 	return &n, err
 }
 
-func readMarketingCSV(data []byte) ([]marketingCSVRow, error) {
+func readMarketingCSV(data []byte, projectID string) ([]marketingCSVRow, error) {
 	reader := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))))
 	head, err := reader.Read()
 	if err != nil {
@@ -97,12 +97,12 @@ func readMarketingCSV(data []byte) ([]marketingCSVRow, error) {
 			}
 			return ""
 		}
-		if app := cell("app"); app != "" && app != "3219180" {
-			return nil, errors.New("This CSV includes an App ID other than Cursemark (3219180).")
+		if app := cell("app"); app != "" && app != marketingSteamApp(projectID) {
+			return nil, fmt.Errorf("This CSV includes an App ID other than %s.", marketingSteamApp(projectID))
 		}
 		content, campaign := cell("content"), cell("campaign")
 		if cell("source") != "clydegames" || cell("medium") != "community" || cell("term") != "" ||
-			!strings.HasPrefix(campaign, "cursemark-beat-") || len(content) != 32 || strings.ToLower(content) != content {
+			!strings.HasPrefix(campaign, projectID+"-beat-") || len(content) != 32 || strings.ToLower(content) != content {
 			continue
 		}
 		if _, err := hex.DecodeString(content); err != nil {
@@ -134,7 +134,7 @@ func readMarketingCSV(data []byte) ([]marketingCSVRow, error) {
 
 func listMarketingReports(c *gin.Context) {
 	var reports []models.MarketingReport
-	q := marketingDB(c).Where("project = ?", marketingProject)
+	q := marketingDB(c).Where("project = ?", marketingProjectFor(c))
 	if marketingMCP(c) {
 		q = q.Where("id > ?", c.DefaultQuery("after_id", "0")).Order("id ASC").Limit(marketingPageLimit + 1)
 	} else {
@@ -149,22 +149,22 @@ func listMarketingReports(c *gin.Context) {
 
 var errMarketingOverlap = errors.New("overlapping Steamworks report")
 
-func saveMarketingReport(db *gorm.DB, start, end, fileHash string, rows []marketingCSVRow) (matched int, duplicate bool, err error) {
+func saveMarketingReport(db *gorm.DB, projectID, start, end, fileHash string, rows []marketingCSVRow) (matched int, duplicate bool, err error) {
 	err = db.Transaction(func(tx *gorm.DB) error {
 		// Lock the stable game registry row, including for the first import, so
 		// concurrent imports cannot both miss an overlapping window.
 		var project models.Project
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
-			Where("id = ?", marketingProject).Take(&project).Error; err != nil {
+			Where("id = ?", projectID).Take(&project).Error; err != nil {
 			return err
 		}
 		var report models.MarketingReport
-		err := tx.Where("project = ? AND start_date <= ? AND end_date >= ?", marketingProject, end, start).Take(&report).Error
+		err := tx.Where("project = ? AND start_date <= ? AND end_date >= ?", projectID, end, start).Take(&report).Error
 		switch {
 		case err == nil && (report.StartDate != start || report.EndDate != end):
 			return errMarketingOverlap
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			report = models.MarketingReport{Project: marketingProject, StartDate: start, EndDate: end, ImportedAt: time.Now().UTC()}
+			report = models.MarketingReport{Project: projectID, StartDate: start, EndDate: end, ImportedAt: time.Now().UTC()}
 			if err := tx.Create(&report).Error; err != nil {
 				return err
 			}
@@ -180,7 +180,7 @@ func saveMarketingReport(db *gorm.DB, start, end, fileHash string, rows []market
 			return nil
 		}
 		var posts []models.MarketingPlacement
-		if err := tx.Select("id", "beat_id", "utm").Where("project = ?", marketingProject).Find(&posts).Error; err != nil {
+		if err := tx.Select("id", "beat_id", "utm").Where("project = ?", projectID).Find(&posts).Error; err != nil {
 			return err
 		}
 		postByToken := make(map[string]models.MarketingPlacement, len(posts))
@@ -189,7 +189,7 @@ func saveMarketingReport(db *gorm.DB, start, end, fileHash string, rows []market
 		}
 		var results []models.MarketingResult
 		for _, row := range rows {
-			if post, ok := postByToken[row.content]; ok && row.campaign == marketingCampaign(post.BeatID) {
+			if post, ok := postByToken[row.content]; ok && row.campaign == marketingCampaign(projectID, post.BeatID) {
 				results = append(results, models.MarketingResult{ReportID: report.ID, PlacementID: post.ID, MarketingCounts: row.counts})
 			}
 		}
@@ -220,7 +220,7 @@ func importMarketingReport(c *gin.Context) {
 	start, end := c.PostForm("start_date"), c.PostForm("end_date")
 	if !marketingDate(start) || !marketingDate(end) || start > end || end > time.Now().UTC().Format(marketingDay) ||
 		c.PostForm("full_breakdown") != "yes" {
-		marketingError(c, 400, "Confirm a full Cursemark export and enter its inclusive date range.")
+		marketingError(c, 400, "Confirm a full Steamworks export and enter its inclusive date range.")
 		return
 	}
 	file, _, err := c.Request.FormFile("csv")
@@ -234,13 +234,13 @@ func importMarketingReport(c *gin.Context) {
 		marketingError(c, 400, "Upload a Steamworks CSV up to 4 MB.")
 		return
 	}
-	rows, err := readMarketingCSV(data)
+	rows, err := readMarketingCSV(data, marketingProjectFor(c))
 	if err != nil {
 		marketingError(c, 400, err.Error())
 		return
 	}
 	hash := sha256.Sum256(data)
-	matched, duplicate, err := saveMarketingReport(marketingDB(c), start, end, hex.EncodeToString(hash[:]), rows)
+	matched, duplicate, err := saveMarketingReport(marketingDB(c), marketingProjectFor(c), start, end, hex.EncodeToString(hash[:]), rows)
 	if errors.Is(err, errMarketingOverlap) {
 		marketingError(c, 409, "This range overlaps an import. Export the exact same range to refresh it, or choose dates outside all imported ranges.")
 		return
@@ -276,7 +276,7 @@ func (s *marketingSummary) add(n models.MarketingCounts) {
 	addMarketingCount(&s.Activations, n.Activations)
 }
 
-func marketingResults(db *gorm.DB, beatID uint) ([]marketingPost, marketingSummary, error) {
+func marketingResults(db *gorm.DB, projectID string, beatID uint) ([]marketingPost, marketingSummary, error) {
 	var posts []models.MarketingPlacement
 	var reports []models.MarketingReport
 	var results []models.MarketingResult
@@ -284,17 +284,17 @@ func marketingResults(db *gorm.DB, beatID uint) ([]marketingPost, marketingSumma
 	// Keep report metadata and result rows in the same consistent snapshot
 	// when an import is refreshing an existing range.
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("project = ? AND beat_id = ?", marketingProject, beatID).
+		if err := tx.Where("project = ? AND beat_id = ?", projectID, beatID).
 			Order("`rank` = 0, `rank` ASC, id ASC").Find(&posts).Error; err != nil {
 			return err
 		}
 		if len(posts) == 0 {
 			return nil
 		}
-		if err := tx.Where("project = ?", marketingProject).Find(&reports).Error; err != nil {
+		if err := tx.Where("project = ?", projectID).Find(&reports).Error; err != nil {
 			return err
 		}
-		query := tx.Model(&models.MarketingPlacement{}).Select("id").Where("project = ? AND beat_id = ?", marketingProject, beatID)
+		query := tx.Model(&models.MarketingPlacement{}).Select("id").Where("project = ? AND beat_id = ?", projectID, beatID)
 		return tx.Where("placement_id IN (?)", query).Find(&results).Error
 	})
 	if err != nil {

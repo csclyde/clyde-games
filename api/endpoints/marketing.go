@@ -20,6 +20,24 @@ import (
 )
 
 const marketingProject = "cursemark"
+const marketingProdigy = "pathprodigy"
+const marketingNecrovale = "necrovale"
+
+func marketingProjectFor(c *gin.Context) string { return c.Param("project") }
+
+func marketingSteamApp(project string) string {
+	switch project {
+	case marketingProject:
+		return "3219180"
+	case marketingProdigy:
+		return "5502570"
+	case marketingNecrovale:
+		return "1717090"
+	default:
+		return ""
+	}
+}
+
 const marketingDay = "2006-01-02"
 
 func RegisterMarketingRoutes(router *gin.Engine) {
@@ -33,8 +51,8 @@ func RegisterMarketingRoutes(router *gin.Engine) {
 }
 
 func marketingScope(c *gin.Context) {
-	if c.Param("project") != marketingProject {
-		c.AbortWithStatusJSON(404, gin.H{"error": "Marketing is available for Cursemark."})
+	if marketingSteamApp(marketingProjectFor(c)) == "" {
+		c.AbortWithStatusJSON(404, gin.H{"error": "Choose Cursemark, Necrovale, or Path of the Prodigy."})
 		return
 	}
 	if marketingMCP(c) && c.Query("after_id") != "" {
@@ -48,6 +66,7 @@ func marketingScope(c *gin.Context) {
 }
 
 func registerMarketingHandlers(g *gin.RouterGroup) {
+	registerMarketingReviewHandlers(g)
 	g.GET("/beats", listMarketingBeats)
 	g.POST("/beats", saveMarketingBeat)
 	g.GET("/beats/:beat", getMarketingBeat)
@@ -191,9 +210,9 @@ func marketingBeatDetails(b models.MarketingBeat) marketingBeatView {
 	return detail
 }
 
-func readMarketingBeat(db *gorm.DB, id uint) (models.MarketingBeat, error) {
+func readMarketingBeat(db *gorm.DB, project string, id uint) (models.MarketingBeat, error) {
 	var b models.MarketingBeat
-	err := db.Where("project = ?", marketingProject).First(&b, id).Error
+	err := db.Where("project = ?", project).First(&b, id).Error
 	return b, err
 }
 
@@ -223,7 +242,7 @@ func saveMarketingBeat(c *gin.Context) {
 		return
 	}
 	db := marketingDB(c)
-	out := models.MarketingBeat{Project: marketingProject, Version: 1, CallToAction: in.CallToAction,
+	out := models.MarketingBeat{Project: marketingProjectFor(c), Version: 1, CallToAction: in.CallToAction,
 		MarketingBrief: models.MarketingBrief{Name: in.Name, Brief: in.Brief}}
 	if c.Request.Method == "POST" {
 		if err := db.Create(&out).Error; err != nil {
@@ -237,7 +256,7 @@ func saveMarketingBeat(c *gin.Context) {
 	if !ok {
 		return
 	}
-	update := db.Model(&models.MarketingBeat{}).Where("id = ? AND project = ? AND version = ?", id, marketingProject, in.Version).
+	update := db.Model(&models.MarketingBeat{}).Where("id = ? AND project = ? AND version = ?", id, marketingProjectFor(c), in.Version).
 		Select("Name", "Brief", "CallToAction", "Version", "UpdatedAt").
 		Updates(models.MarketingBeat{MarketingBrief: out.MarketingBrief, CallToAction: in.CallToAction, Version: in.Version + 1})
 	if update.Error != nil {
@@ -248,7 +267,7 @@ func saveMarketingBeat(c *gin.Context) {
 		marketingError(c, 409, "This Beat changed. Copy your edits and reload before saving.")
 		return
 	}
-	out, err := readMarketingBeat(db, id)
+	out, err := readMarketingBeat(db, marketingProjectFor(c), id)
 	if err != nil {
 		marketingDBError(c, err)
 		return
@@ -258,11 +277,13 @@ func saveMarketingBeat(c *gin.Context) {
 
 func marketingUTM(p models.MarketingPlacement) string {
 	params := url.Values{"utm_source": {"clydegames"}, "utm_medium": {"community"},
-		"utm_campaign": {marketingCampaign(p.BeatID)}, "utm_content": {p.UTM}}
-	return "https://store.steampowered.com/app/3219180/?" + params.Encode()
+		"utm_campaign": {marketingCampaign(p.Project, p.BeatID)}, "utm_content": {p.UTM}}
+	return "https://store.steampowered.com/app/" + marketingSteamApp(p.Project) + "/?" + params.Encode()
 }
 
-func marketingCampaign(id uint) string { return "cursemark-beat-" + strconv.FormatUint(uint64(id), 10) }
+func marketingCampaign(project string, id uint) string {
+	return project + "-beat-" + strconv.FormatUint(uint64(id), 10)
+}
 
 type marketingPost struct {
 	models.MarketingPlacement
@@ -276,12 +297,12 @@ func getMarketingBeat(c *gin.Context) {
 		return
 	}
 	db := marketingDB(c)
-	b, err := readMarketingBeat(db, id)
+	b, err := readMarketingBeat(db, marketingProjectFor(c), id)
 	if err != nil {
 		marketingDBError(c, err)
 		return
 	}
-	posts, result, err := marketingResults(db, b.ID)
+	posts, result, err := marketingResults(db, marketingProjectFor(c), b.ID)
 	if err != nil {
 		marketingDBError(c, err)
 		return
@@ -327,11 +348,11 @@ func getMarketingPlacement(c *gin.Context) {
 		}
 	}
 	db := marketingDB(c)
-	if _, err := readMarketingBeat(db, beat); err != nil {
+	if _, err := readMarketingBeat(db, marketingProjectFor(c), beat); err != nil {
 		marketingDBError(c, err)
 		return
 	}
-	posts, _, err := marketingResults(db, beat)
+	posts, _, err := marketingResults(db, marketingProjectFor(c), beat)
 	if err != nil {
 		marketingDBError(c, err)
 		return
@@ -369,7 +390,7 @@ func editMarketingPlacementText(c *gin.Context) {
 		return
 	}
 	db := marketingDB(c)
-	scope := db.Where("id = ? AND project = ? AND beat_id = ? AND target_id = ?", id, marketingProject, beat, in.TargetID)
+	scope := db.Where("id = ? AND project = ? AND beat_id = ? AND target_id = ?", id, marketingProjectFor(c), beat, in.TargetID)
 	var post models.MarketingPlacement
 	if err := scope.First(&post).Error; err != nil {
 		marketingDBError(c, err)
@@ -427,12 +448,12 @@ func saveMarketingPlacement(c *gin.Context) {
 		return
 	}
 	db := marketingDB(c)
-	beat, err := readMarketingBeat(db, id)
+	beat, err := readMarketingBeat(db, marketingProjectFor(c), id)
 	if err != nil {
 		marketingDBError(c, err)
 		return
 	}
-	p := models.MarketingPlacement{BeatID: id, Project: marketingProject, Version: 1,
+	p := models.MarketingPlacement{BeatID: id, Project: marketingProjectFor(c), Version: 1,
 		MarketingPlacementDraft: in.MarketingPlacementDraft, PublishedAt: in.PublishedAt,
 		PublishedURL: in.PublishedURL, PublishedNote: in.PublishedNote}
 	if c.Request.Method == "POST" {
@@ -470,7 +491,7 @@ func saveMarketingPlacement(c *gin.Context) {
 	if !ok {
 		return
 	}
-	scope := db.Where("id = ? AND beat_id = ? AND project = ?", placement, id, marketingProject)
+	scope := db.Where("id = ? AND beat_id = ? AND project = ?", placement, id, marketingProjectFor(c))
 	var prior models.MarketingPlacement
 	if err := scope.First(&prior).Error; err != nil {
 		marketingDBError(c, err)
@@ -480,10 +501,18 @@ func saveMarketingPlacement(c *gin.Context) {
 		marketingError(c, 404, "That placement was not found for this target.")
 		return
 	}
+	// The general draft editor must not silently clear or overwrite a verified Gmail outcome.
+	if prior.GmailThreadID != "" {
+		if hasPublication {
+			marketingError(c, 409, "Use the outcome operation to change the recorded Gmail outreach.")
+			return
+		}
+		p.PublishedAt, p.PublishedNote = prior.PublishedAt, prior.PublishedNote
+	}
 	p.Version = in.Version + 1
 	p.SourceCited = prior.SourceCited && p.RulesURL == prior.RulesURL && p.RulesChecked == prior.RulesChecked && p.RuleEvidence == prior.RuleEvidence &&
 		p.Platform == prior.Platform && p.Community == prior.Community
-	result := db.Model(&models.MarketingPlacement{}).Where("id = ? AND beat_id = ? AND project = ? AND version = ?", placement, id, marketingProject, in.Version).
+	result := db.Model(&models.MarketingPlacement{}).Where("id = ? AND beat_id = ? AND project = ? AND version = ?", placement, id, marketingProjectFor(c), in.Version).
 		Select("Platform", "Community", "AudienceFit", "Timing", "Title", "Copy", "AssetNotes", "RuleEvidence", "RulesURL",
 			"RulesChecked", "Decision", "Version", "SourceCited", "PublishedAt", "PublishedURL", "PublishedNote").Updates(p)
 	if result.Error != nil {

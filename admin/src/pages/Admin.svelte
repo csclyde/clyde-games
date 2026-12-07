@@ -7,6 +7,7 @@
 	import Crashes from './Crashes.svelte';
 	import Metrics from './Metrics.svelte';
  import Marketing from './Marketing.svelte';
+ import {supportsMarketing} from '../marketing-projects.mjs';
 	import ServerStats from '../components/ServerStats.svelte';
 	import User from './User.svelte';
 	import Users from './Users.svelte';
@@ -77,7 +78,7 @@
  $: isClyde=selectedProject.toLowerCase()==='clyde-games';
  $: isPackrat=selectedProject.toLowerCase()==='packrat';
  $: hasMetrics=selectedProject.toLowerCase()==='cursemark';
- $: visibleTabs=tabs.filter(t => t.id==='admin' || (t.id==='marketing' && selectedProject==='cursemark' && $canWrite) || (!isClyde && t.id==='feedback') || (!isClyde && !isPackrat && (t.id==='crashes' || (t.id==='metrics' && ['cursemark','necrovale','farm-builder'].includes(selectedProject.toLowerCase())))));
+ $: visibleTabs=tabs.filter(t => t.id==='admin' || (t.id==='marketing' && supportsMarketing(selectedProject) && $canWrite) || (!isClyde && t.id==='feedback') || (!isClyde && !isPackrat && (t.id==='crashes' || (t.id==='metrics' && ['cursemark','necrovale','farm-builder'].includes(selectedProject.toLowerCase())))));
  $: activeTab=visibleTabs.find(t=>t.id===tab)||visibleTabs[0];
  $: selectedName=isClyde?'Clyde Games':projects.find(p=>p.id.toLowerCase()===selectedProject.toLowerCase())?.name || selectedProject;
  const gameOrder=['pathprodigy','cursemark','necrovale','farm-builder'];
@@ -136,7 +137,7 @@
    {#if hasMetrics}<Metrics {selectedProject} showGlobalSettings={$canWrite} {reportProjects}/><Users/>{/if}
 
   {:else if activeTab.id==='marketing'}
-   <Marketing/>
+   {#key selectedProject.toLowerCase()}<Marketing project={selectedProject.toLowerCase()}/>{/key}
   {:else}
    {#key activeTab.id==='metrics'?`${activeTab.id}:${selectedProject}`:activeTab.id}
     <svelte:component this={activeTab.component} {selectedProject} {reportProjects} {reportFeedbackCounts} {reportCrashCounts} refreshSignal={feedbackRefreshSignal} sourceConfig={projects.find(p => p.id === selectedProject)} {reviewFeedback}/>

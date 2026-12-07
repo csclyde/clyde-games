@@ -1,7 +1,9 @@
 <script>
  import {createEventDispatcher} from 'svelte';
  import {portalRequest} from '../portal-auth.mjs';
+ import {marketingBase,marketingProjectName} from '../marketing-projects.mjs';
  export let target;
+ export let project;
  const changed=createEventDispatcher();
  const coverageLabels={covered:'Verified public coverage',self_reported:'Creator reported coverage',no_result:'No verified result found',inaccessible:'Channel access limited',not_checked:'Not checked'};
  const replyLabels={replied_to_outreach:'Replied to outreach',inbound_first:'Creator contacted Casey first',bounced:'Delivery failure found',no_reply_found:'No reply found',not_checked:'Not checked'};
@@ -21,7 +23,7 @@
    if(coverage.status==='not_checked')coverage.checked_at='';
    if(reply.status==='not_checked')reply.checked_at='';
    if(['not_checked','no_reply_found'].includes(reply.status))reply.date='';
-   const saved=await portalRequest('/marketing/cursemark/targets/'+target.id+'/creator-evidence','PUT',{version,coverage,reply});
+   const saved=await portalRequest(marketingBase(project)+'/targets/'+target.id+'/creator-evidence','PUT',{version,coverage,reply});
    changed('saved',saved);
    draft=null;
   }catch(e){error=e.message;}
@@ -30,11 +32,11 @@
 </script>
 
 {#if evidence}
- <section aria-label="Cursemark coverage and outreach">
-  <header><h3>Cursemark coverage and outreach</h3><button type="button" on:click={edit}>Edit creator report</button></header>
+ <section aria-label={marketingProjectName(project)+' coverage and outreach'}>
+  <header><h3>{marketingProjectName(project)} coverage and outreach</h3><button type="button" on:click={edit}>Edit creator report</button></header>
   {#if draft}
    <form on:submit|preventDefault={save}>
-    <label>Cursemark coverage
+    <label>Coverage for {marketingProjectName(project)}
      <select bind:value={draft.coverage.status}>{#each Object.entries(coverageLabels) as [id,label]}<option value={id}>{label}</option>{/each}</select>
     </label>
     {#if draft.coverage.status!=='not_checked'}<label>Coverage checked<input type="date" bind:value={draft.coverage.checked_at} required/></label>{/if}

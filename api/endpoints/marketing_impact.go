@@ -177,13 +177,13 @@ func decodeImpact(row models.MarketingTargetImpact) (marketingImpactDetail, erro
 	return detail, err
 }
 
-func readMarketingImpact(db *gorm.DB, ids []uint) (map[uint]marketingImpactDetail, error) {
+func readMarketingImpact(db *gorm.DB, project string, ids []uint) (map[uint]marketingImpactDetail, error) {
 	out := make(map[uint]marketingImpactDetail, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
-	var rows []models.MarketingTargetImpact
-	if err := db.Where("target_id IN ?", ids).Find(&rows).Error; err != nil {
+	rows, err := loadImpactFacts(db, project, ids)
+	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -196,7 +196,7 @@ func readMarketingImpact(db *gorm.DB, ids []uint) (map[uint]marketingImpactDetai
 	return out, nil
 }
 
-func targetSteamAttribution(db *gorm.DB, targetID uint) (*marketingTargetAttribution, error) {
+func targetSteamAttribution(db *gorm.DB, project string, targetID uint) (*marketingTargetAttribution, error) {
 	var stats marketingTargetAttribution
 	err := db.Table("marketing_results AS v").
 		Select(`COUNT(*) AS matched_rows, COALESCE(MIN(GREATEST(r.start_date, DATE_FORMAT(p.published_at, '%Y-%m-%d'))), '') AS start_date,
@@ -205,7 +205,7 @@ func targetSteamAttribution(db *gorm.DB, targetID uint) (*marketingTargetAttribu
 		Joins("JOIN marketing_placements AS p ON p.id = v.placement_id").
 		Joins("JOIN marketing_reports AS r ON r.id = v.report_id").
 		Where("p.target_id = ? AND p.project = ? AND r.project = ? AND p.published_at IS NOT NULL AND r.end_date >= DATE(p.published_at)",
-			targetID, marketingProject, marketingProject).
+			targetID, project, project).
 		Scan(&stats).Error
 	if err != nil || stats.MatchedRows == 0 {
 		return nil, err
@@ -274,7 +274,7 @@ func saveMarketingImpact(c *gin.Context) {
 		}
 		var coverage marketingCoverageFact
 		if target.IsCreator {
-			evidence, err := creatorEvidenceView(tx, id)
+			evidence, err := creatorEvidenceView(tx, marketingProjectFor(c), id)
 			if err != nil {
 				return err
 			}
@@ -284,7 +284,13 @@ func saveMarketingImpact(c *gin.Context) {
 			return err
 		}
 		var current models.MarketingTargetImpact
-		err = tx.First(&current, id).Error
+		if marketingProjectFor(c) == marketingProject {
+			err = tx.First(&current, id).Error
+		} else {
+			fact, e := readTargetGameFact(tx, marketingProjectFor(c), marketingFactImpact, id)
+			err = e
+			current = models.MarketingTargetImpact{TargetID: fact.TargetID, Version: fact.Version, Observations: fact.Data}
+		}
 		creating := errors.Is(err, gorm.ErrRecordNotFound)
 		if creating {
 			current.TargetID = id
@@ -301,6 +307,9 @@ func saveMarketingImpact(c *gin.Context) {
 		current.Observations = string(raw)
 		current.Version++
 		detail = marketingImpactDetail{Version: current.Version, Items: *in.Items}
+		if project := marketingProjectFor(c); project != marketingProject {
+			return saveTargetGameFact(tx, project, marketingFactImpact, id, current.Version, current.Observations, creating)
+		}
 		if creating {
 			return tx.Create(&current).Error
 		}
@@ -310,7 +319,7 @@ func saveMarketingImpact(c *gin.Context) {
 	case errors.Is(err, errImpactVersion):
 		marketingError(c, 409, "Impact observations changed. Read the current target before saving.")
 	case errors.Is(err, errImpactSource):
-		marketingError(c, 400, "Use distinct verified Cursemark coverage URLs or Casey's posts from this subreddit. Check the metric, snapshot date and scope.")
+		marketingError(c, 400, "Use distinct verified coverage URLs for this game or Casey's posts from this subreddit. Check the metric, snapshot date and scope.")
 	case err != nil:
 		marketingTargetError(c, err)
 	default:

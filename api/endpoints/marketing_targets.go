@@ -45,27 +45,37 @@ type marketingResearch struct {
 	Games         []string           `json:"games_covered,omitempty"`
 }
 
-type marketingTargetView struct {
-	ID               uint                          `json:"id"`
-	Version          uint                          `json:"version"`
-	Name             string                        `json:"name"`
-	URL              string                        `json:"url"`
-	ResearchURL      string                        `json:"research_url"`
-	CheckedAt        *time.Time                    `json:"checked_at"`
-	Research         *marketingResearch            `json:"research"`
-	Kind             string                        `json:"kind"`
-	ResearchReady    bool                          `json:"research_ready"`
-	ResearchHold     bool                          `json:"research_hold"`
-	CreatorPlatform  string                        `json:"creator_platform,omitempty"`
-	Creator          *marketingCreatorFields       `json:"creator,omitempty"`
-	ArchivedAt       *time.Time                    `json:"archived_at"`
+type marketingTargetGameActivity struct {
 	Evidence         *marketingCreatorEvidenceView `json:"creator_evidence,omitempty"`
-	Platform         string                        `json:"platform,omitempty"`
+	History          *marketingHistoryView         `json:"history,omitempty"`
 	Impact           marketingImpactSummary        `json:"impact"`
 	ImpactEvidence   *marketingImpactDetail        `json:"impact_evidence,omitempty"`
 	SteamAttribution *marketingTargetAttribution   `json:"steam_attribution,omitempty"`
-	History          *marketingHistoryView         `json:"history,omitempty"`
-	NewStatus        *marketingNewStatus           `json:"new_status,omitempty"`
+}
+
+type marketingTargetView struct {
+	GameActivity     map[string]marketingTargetGameActivity `json:"game_activity,omitempty"`
+	GameProject      string                                 `json:"game_project,omitempty"`
+	ID               uint                                   `json:"id"`
+	Version          uint                                   `json:"version"`
+	Name             string                                 `json:"name"`
+	URL              string                                 `json:"url"`
+	ResearchURL      string                                 `json:"research_url"`
+	CheckedAt        *time.Time                             `json:"checked_at"`
+	Research         *marketingResearch                     `json:"research"`
+	Kind             string                                 `json:"kind"`
+	ResearchReady    bool                                   `json:"research_ready"`
+	ResearchHold     bool                                   `json:"research_hold"`
+	CreatorPlatform  string                                 `json:"creator_platform,omitempty"`
+	Creator          *marketingCreatorFields                `json:"creator,omitempty"`
+	ArchivedAt       *time.Time                             `json:"archived_at"`
+	Evidence         *marketingCreatorEvidenceView          `json:"creator_evidence,omitempty"`
+	Platform         string                                 `json:"platform,omitempty"`
+	Impact           marketingImpactSummary                 `json:"impact"`
+	ImpactEvidence   *marketingImpactDetail                 `json:"impact_evidence,omitempty"`
+	SteamAttribution *marketingTargetAttribution            `json:"steam_attribution,omitempty"`
+	History          *marketingHistoryView                  `json:"history,omitempty"`
+	NewStatus        *marketingNewStatus                    `json:"new_status,omitempty"`
 }
 
 var subredditName = regexp.MustCompile("^[a-zA-Z0-9_]{2,30}$")
@@ -145,9 +155,41 @@ func targetDetails(target models.MarketingTarget) marketingTargetView {
 	return out
 }
 
-func targetPrivateDetails(db *gorm.DB, target models.MarketingTarget) (marketingTargetView, error) {
+func targetActivity(db *gorm.DB, project string, target models.MarketingTarget) (marketingTargetGameActivity, error) {
+	var out marketingTargetGameActivity
+	if target.IsCreator {
+		evidence, err := creatorEvidenceView(db, project, target.ID)
+		if err != nil {
+			return out, err
+		}
+		out.Evidence = &evidence
+	}
+	ids := []uint{target.ID}
+	saved, err := readMarketingImpact(db, project, ids)
+	if err != nil {
+		return out, err
+	}
+	impact, ok := saved[target.ID]
+	if !ok {
+		impact.Items = []marketingImpactObservation{}
+	}
+	out.Impact = summarizeImpact(impact, target)
+	out.ImpactEvidence = &impact
+	history, err := readMarketingHistory(db, project, ids)
+	if err != nil {
+		return out, err
+	}
+	if item, ok := history[target.ID]; ok {
+		out.History = &item
+	}
+	out.SteamAttribution, err = targetSteamAttribution(db, project, target.ID)
+	return out, err
+}
+
+func targetPrivateDetails(db *gorm.DB, project string, target models.MarketingTarget) (marketingTargetView, error) {
 	out := targetDetails(target)
-	coverageStatus := ""
+	out.GameProject = project
+	out.GameActivity = map[string]marketingTargetGameActivity{}
 	if target.IsCreator {
 		person, err := readMarketingCreator(db, target.ID)
 		if err != nil {
@@ -158,34 +200,23 @@ func targetPrivateDetails(db *gorm.DB, target models.MarketingTarget) (marketing
 		out.CreatorPlatform = fields.Platform
 		out.Platform = fields.Platform
 		out.ResearchReady = out.Research != nil && target.CheckedAt != nil && target.ResearchURL == creatorResearchKey(person)
-		evidence, err := creatorEvidenceView(db, target.ID)
+	}
+	for _, game := range []string{marketingProject, marketingNecrovale, marketingProdigy} {
+		activity, err := targetActivity(db, game, target)
 		if err != nil {
 			return out, err
 		}
-		out.Evidence = &evidence
-		coverageStatus = evidence.Coverage.Status
-	}
-	saved, err := readMarketingImpact(db, []uint{target.ID})
-	if err != nil {
-		return out, err
-	}
-	impact, ok := saved[target.ID]
-	if !ok {
-		impact.Items = []marketingImpactObservation{}
-	}
-	out.Impact = summarizeImpact(impact, target)
-	out.ImpactEvidence = &impact
-	history, err := readMarketingHistory(db, []uint{target.ID})
-	if err != nil {
-		return out, err
-	}
-	if item, ok := history[target.ID]; ok {
-		out.History = &item
-		out.NewStatus = marketingHistorySummary(target, item, coverageStatus)
-	}
-	out.SteamAttribution, err = targetSteamAttribution(db, target.ID)
-	if err != nil {
-		return out, err
+		out.GameActivity[game] = activity
+		if game == project {
+			out.Evidence, out.History, out.Impact, out.ImpactEvidence, out.SteamAttribution = activity.Evidence, activity.History, activity.Impact, activity.ImpactEvidence, activity.SteamAttribution
+			if out.History != nil {
+				coverage := ""
+				if out.Evidence != nil {
+					coverage = out.Evidence.Coverage.Status
+				}
+				out.NewStatus = marketingHistorySummary(target, *out.History, coverage)
+			}
+		}
 	}
 	return out, nil
 }
@@ -201,7 +232,7 @@ func getMarketingTarget(c *gin.Context) {
 		marketingTargetError(c, err)
 		return
 	}
-	out, err := targetPrivateDetails(db, target)
+	out, err := targetPrivateDetails(db, marketingProjectFor(c), target)
 	if err != nil {
 		marketingDBError(c, err)
 		return
@@ -237,7 +268,7 @@ func marketingTargetError(c *gin.Context, err error) {
 
 func listMarketingTargets(c *gin.Context) {
 	var targets []models.MarketingTarget
-	if err := marketingListQuery(c, "name ASC, id ASC").Find(&targets).Error; err != nil {
+	if err := marketingListQueryFor(c, marketingProject, "name ASC, id ASC").Find(&targets).Error; err != nil {
 		marketingDBError(c, err)
 		return
 	}
@@ -258,12 +289,12 @@ func listMarketingTargets(c *gin.Context) {
 	for _, target := range targets {
 		ids = append(ids, target.ID)
 	}
-	impact, err := readMarketingImpact(marketingDB(c), ids)
+	impact, err := readMarketingImpact(marketingDB(c), marketingProjectFor(c), ids)
 	if err != nil {
 		marketingDBError(c, err)
 		return
 	}
-	history, err := readMarketingHistory(marketingDB(c), ids)
+	history, err := readMarketingHistory(marketingDB(c), marketingProjectFor(c), ids)
 	if err != nil {
 		marketingDBError(c, err)
 		return
@@ -274,13 +305,14 @@ func listMarketingTargets(c *gin.Context) {
 			creatorHistoryIDs = append(creatorHistoryIDs, target.ID)
 		}
 	}
-	coverage, err := marketingCoveredStatuses(marketingDB(c), creatorHistoryIDs)
+	coverage, err := marketingCoveredStatuses(marketingDB(c), marketingProjectFor(c), creatorHistoryIDs)
 	if err != nil {
 		marketingDBError(c, err)
 		return
 	}
 	for _, target := range targets {
 		summary := targetDetails(target)
+		summary.GameProject = marketingProjectFor(c)
 		if target.IsCreator {
 			summary.ResearchReady = summary.Research != nil && target.CheckedAt != nil && target.ResearchURL == creatorKeys[target.ID]
 			summary.CreatorPlatform = platforms[target.ID]
@@ -343,7 +375,7 @@ func saveMarketingTarget(c *gin.Context) {
 		marketingTargetError(c, err)
 		return
 	}
-	detail, err := targetPrivateDetails(db, out)
+	detail, err := targetPrivateDetails(db, marketingProjectFor(c), out)
 	if err != nil {
 		marketingDBError(c, err)
 		return
@@ -362,7 +394,7 @@ func setMarketingBeatTarget(c *gin.Context) {
 	}
 	link := models.MarketingBeatTarget{BeatID: beatID, TargetID: targetID}
 	err := marketingDB(c).Transaction(func(tx *gorm.DB) error {
-		beat, err := readMarketingBeat(tx.Clauses(clause.Locking{Strength: "UPDATE"}), beatID)
+		beat, err := readMarketingBeat(tx.Clauses(clause.Locking{Strength: "UPDATE"}), marketingProjectFor(c), beatID)
 		if err != nil {
 			return err
 		}
@@ -588,7 +620,7 @@ func saveMarketingResearch(c *gin.Context) {
 	target.CheckedAt = &checked
 	target.ResearchURL = researchURL
 	target.Research = string(saved)
-	out, err := targetPrivateDetails(db, target)
+	out, err := targetPrivateDetails(db, marketingProjectFor(c), target)
 	if err != nil {
 		marketingDBError(c, err)
 		return

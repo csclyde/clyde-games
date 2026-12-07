@@ -1,5 +1,7 @@
 <script>
+ import {marketingProjectName} from '../marketing-projects.mjs';
  export let target;
+ export let project;
  const levels=['Unscored','Low','OK','Great'];
  const metrics={youtube_views:'YouTube views',youtube_short_views:'YouTube Shorts views',reddit_score:'Reddit net score'};
  const count=new Intl.NumberFormat();
@@ -27,10 +29,10 @@
     </li>
    {/each}
   </ul>
- {:else}<p>No measured Cursemark observations saved.</p>{/if}
+ {:else}<p>No measured {marketingProjectName(project)} observations saved.</p>{/if}
  <details>
   <summary>How reach is scored</summary>
-  <p>The strongest measured Cursemark item sets the score. Counts are snapshots on the dates shown. Repeat uploads, cross-posts and overlapping audiences are never added together.</p>
+  <p>The strongest measured item for {marketingProjectName(project)} sets the score. Counts are snapshots on the dates shown. Repeat uploads, cross-posts and overlapping audiences are never added together.</p>
   <dl>
    <div><dt>YouTube video views</dt><dd>OK at 1,000 · Great at 10,000</dd></div>
    <div><dt>YouTube Shorts views</dt><dd>OK at 3,000 · Great at 30,000</dd></div>

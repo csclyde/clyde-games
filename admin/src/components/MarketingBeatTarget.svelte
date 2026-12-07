@@ -1,12 +1,14 @@
 <script>
  import {createEventDispatcher} from 'svelte';
  import {portalRequest} from '../portal-auth.mjs';
+ import {marketingBase} from '../marketing-projects.mjs';
  import {publicMarketingURL,targetPlatform} from '../marketing-targets.mjs';
  import MarketingTargetBadges from './MarketingTargetBadges.svelte';
  import MarketingPlacement from './MarketingPlacement.svelte';
 
  export let target;
  export let beatID;
+ export let project;
  export let placements=[];
  export let busy=false;
  export let beatArchived=false;
@@ -27,7 +29,7 @@
   requestedVersion=version;
   loading=true;failed=false;
   try{
-   const value=await portalRequest('/marketing/cursemark/targets/'+id,'GET');
+   const value=await portalRequest(marketingBase(project)+'/targets/'+id,'GET');
    if(sequence===ticket)detail=value;
   }catch{if(sequence===ticket)failed=true;}
   finally{if(sequence===ticket)loading=false;}
@@ -97,10 +99,10 @@
  {/if}
  {#if failed}<p role="alert">Could not load target details. <button type="button" class="secondary" on:click={()=>load()}>Retry</button></p>{/if}
  {#each placements as post (post.id)}
-  <MarketingPlacement {beatID} {post} target={subject} allowHandoff={canAdd&&!loading&&!failed} targetSaving={saving} bind:this={editors[post.id]} on:saved={saved}/>
+  <MarketingPlacement {project} {beatID} {post} target={subject} allowHandoff={canAdd&&!loading&&!failed} targetSaving={saving} bind:this={editors[post.id]} on:saved={saved}/>
  {/each}
  {#if canAdd&&(!placements.length||adding)}
-  <MarketingPlacement {beatID} target={subject} allowHandoff={!loading&&!failed} targetSaving={saving} bind:this={newEditor} on:saved={saved}/>
+  <MarketingPlacement {project} {beatID} target={subject} allowHandoff={!loading&&!failed} targetSaving={saving} bind:this={newEditor} on:saved={saved}/>
   {#if adding}<button type="button" class="secondary more" disabled={saving} on:click={()=>adding=false}>Cancel new draft</button>{/if}
  {:else if canAdd}
   <button type="button" class="secondary more" disabled={saving} on:click={()=>adding=true}>Add another placement</button>

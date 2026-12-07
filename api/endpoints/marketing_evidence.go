@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"api.clyde.games/models"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -109,11 +108,10 @@ func validateReply(v *marketingReplyFact) bool {
 	return false
 }
 
-func creatorEvidenceView(db *gorm.DB, id uint) (marketingCreatorEvidenceView, error) {
-	var stored models.MarketingCreatorEvidence
-	out := marketingCreatorEvidenceView{AppID: "3219180", Coverage: marketingCoverageFact{Status: "not_checked", Items: []marketingCoverageItem{}},
+func creatorEvidenceView(db *gorm.DB, project string, id uint) (marketingCreatorEvidenceView, error) {
+	out := marketingCreatorEvidenceView{AppID: marketingSteamApp(project), Coverage: marketingCoverageFact{Status: "not_checked", Items: []marketingCoverageItem{}},
 		Reply: marketingReplyFact{Status: "not_checked"}}
-	err := db.First(&stored, id).Error
+	stored, err := loadCreatorFacts(db, project, id)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return out, nil
 	}
@@ -163,8 +161,7 @@ func saveCreatorEvidence(c *gin.Context) {
 		if !target.IsCreator {
 			return gorm.ErrRecordNotFound
 		}
-		var row models.MarketingCreatorEvidence
-		err = tx.First(&row, id).Error
+		row, err := loadCreatorFacts(tx, marketingProjectFor(c), id)
 		creating := errors.Is(err, gorm.ErrRecordNotFound)
 		if creating {
 			row.TargetID = id
@@ -183,10 +180,7 @@ func saveCreatorEvidence(c *gin.Context) {
 			row.Reply = string(data)
 		}
 		row.Version++
-		if creating {
-			return tx.Create(&row).Error
-		}
-		return tx.Save(&row).Error
+		return persistCreatorFacts(tx, marketingProjectFor(c), &row, creating)
 	})
 	if errors.Is(err, errCreatorEvidenceVersion) {
 		marketingError(c, 409, "The creator report changed. Read its current version before updating.")
@@ -196,7 +190,7 @@ func saveCreatorEvidence(c *gin.Context) {
 		marketingTargetError(c, err)
 		return
 	}
-	evidence, err := creatorEvidenceView(db, id)
+	evidence, err := creatorEvidenceView(db, marketingProjectFor(c), id)
 	if err != nil {
 		marketingDBError(c, err)
 		return

@@ -16,7 +16,7 @@ import (
 )
 
 type marketingProjectArgs struct {
-	Project string `json:"project" jsonschema:"Explicit project, exactly cursemark"`
+	Project string `json:"project" jsonschema:"Explicit project: cursemark, necrovale, or pathprodigy"`
 }
 type marketingListArgs struct {
 	marketingProjectArgs
@@ -159,12 +159,12 @@ type marketingImpactWrite struct {
 	Version      *uint `json:"version" jsonschema:"Read impact_evidence.version first; 0 creates the first snapshot"`
 	Observations *[]struct {
 		Metric     string `json:"metric" jsonschema:"youtube_views, youtube_short_views or reddit_score"`
-		URL        string `json:"url" jsonschema:"Exact public content permalink. YouTube must match confirmed Cursemark coverage; Reddit must be a verified Casey-authored Cursemark post in this target subreddit"`
+		URL        string `json:"url" jsonschema:"Exact public content permalink. YouTube must match confirmed coverage; Reddit must be a verified Casey-authored post for the selected game in this target subreddit"`
 		Title      string `json:"title"`
 		ObservedOn string `json:"observed_on" jsonschema:"UTC observation date YYYY-MM-DD"`
 		Value      *int64 `json:"value" jsonschema:"Visible count or null for unavailable; only Reddit net score can be negative"`
 		Comments   *int64 `json:"comments,omitempty" jsonschema:"Optional visible comment count"`
-		Scope      string `json:"scope" jsonschema:"dedicated for Cursemark-only measurement; shared for mixed-game metrics shown for context only"`
+		Scope      string `json:"scope" jsonschema:"dedicated for game-specific measurement; shared for mixed-game metrics shown for context only"`
 		Note       string `json:"note,omitempty" jsonschema:"Optional sponsorship, snapshot or source qualification. No email addresses or private links"`
 	} `json:"observations" jsonschema:"Replacement set (up to 24); keep unchanged observations when editing individual entries"`
 }
@@ -184,13 +184,13 @@ type marketingReportImport struct {
 	marketingProjectArgs
 	StartDate   string `json:"start_date"`
 	EndDate     string `json:"end_date"`
-	ConfirmFull bool   `json:"confirm_full" jsonschema:"True only for a complete unfiltered Cursemark breakdown for the given inclusive dates"`
+	ConfirmFull bool   `json:"confirm_full" jsonschema:"True only for a complete unfiltered breakdown for the selected game for the given inclusive dates"`
 	CSVBase64   string `json:"csv_base64" jsonschema:"Base64 encoded Steamworks CSV up to 42 KiB. Use the admin portal for larger exports."`
 }
 
 func checkedMarketingPaths(project string, path string, ids ...int) (string, error) {
-	if project != "cursemark" {
-		return "", fmt.Errorf("choose project cursemark explicitly")
+	if project != "cursemark" && project != "necrovale" && project != "pathprodigy" {
+		return "", fmt.Errorf("choose cursemark, necrovale, or pathprodigy explicitly")
 	}
 	args := make([]any, len(ids))
 	for i, id := range ids {
@@ -199,7 +199,7 @@ func checkedMarketingPaths(project string, path string, ids ...int) (string, err
 		}
 		args[i] = id
 	}
-	return "/marketing/cursemark" + fmt.Sprintf(path, args...), nil
+	return "/marketing/" + project + fmt.Sprintf(path, args...), nil
 }
 func marketingQuery(after int, archived bool) (string, error) {
 	if after < 0 || uint64(after) > 4294967295 {
@@ -234,6 +234,13 @@ func (b *backend) callMarketing(ctx context.Context, method, path, content strin
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"ok":true}`}}}, nil, nil
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		raw, err := io.ReadAll(io.LimitReader(res.Body, 4096))
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if err == nil && json.Unmarshal(raw, &failure) == nil && len(failure.Error) > 0 && len(failure.Error) <= 300 {
+			return nil, nil, fmt.Errorf("marketing API returned HTTP %d: %s", res.StatusCode, failure.Error)
+		}
 		return nil, nil, fmt.Errorf("marketing API returned HTTP %d", res.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
@@ -268,10 +275,11 @@ func marketingTool[T any](s *mcp.Server, b *backend, name, description string, r
 }
 
 func addMarketingTools(s *mcp.Server, b *backend) {
+	addMarketingReviewTools(s, b)
 	for _, list := range []struct{ name, path, description string }{
-		{"marketing_list_beats", "/beats", "List Cursemark Beats in ID order, at most 50. Follow has_more using the last ID. Optionally include archived records."},
-		{"marketing_list_targets", "/targets", "List Cursemark destinations and creator summaries, at most 50. Does not return addresses or report evidence. Follow has_more using the last ID."},
-		{"marketing_list_steamworks_reports", "/reports", "List saved Cursemark Steamworks CSV report windows, at most 50. Read a Beat or placement to see its attributed results."},
+		{"marketing_list_beats", "/beats", "List Beats in ID order, at most 50. Follow has_more using the last ID. Optionally include archived records."},
+		{"marketing_list_targets", "/targets", "List the studio’s shared destinations and creators, with summaries for the selected game, at most 50. Does not return addresses or report evidence. Follow has_more using the last ID."},
+		{"marketing_list_steamworks_reports", "/reports", "List saved Steamworks CSV report windows, at most 50. Read a Beat or placement to see its attributed results."},
 	} {
 		marketingTool(s, b, list.name, list.description, true, func(a marketingListArgs) (marketingOperation, error) {
 			p, err := checkedMarketingPaths(a.Project, list.path)
@@ -282,7 +290,7 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 			return marketingOperation{Method: "GET", Path: p + q}, err
 		})
 	}
-	marketingTool(s, b, "marketing_get_beat", "Read a Cursemark Beat, attached target IDs and a page of placements with Steam UTM links and attributed results. Aggregates include historical placements.", true, func(a marketingBeatPageArgs) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_get_beat", "Read a Beat, attached target IDs and a page of placements with Steam UTM links and attributed results. Aggregates include historical placements.", true, func(a marketingBeatPageArgs) (marketingOperation, error) {
 		p, err := checkedMarketingPaths(a.Project, "/beats/%d", a.BeatID)
 		if err != nil {
 			return marketingOperation{}, err
@@ -290,7 +298,7 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 		q, err := marketingQuery(a.AfterID, false)
 		return marketingOperation{Method: "GET", Path: p + q}, err
 	})
-	marketingTool(s, b, "marketing_get_target", "Read one Cursemark target including saved research and creator coverage and outreach facts. Contact addresses are restricted to the portal.", true, func(a marketingTargetArgs) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_get_target", "Read one shared target including general research and game-labeled coverage, outreach history and impact. Contact addresses are restricted to the portal.", true, func(a marketingTargetArgs) (marketingOperation, error) {
 		p, e := checkedMarketingPaths(a.Project, "/targets/%d", a.TargetID)
 		return marketingOperation{Method: "GET", Path: p}, e
 	})
@@ -304,14 +312,14 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 		}
 		return marketingOperation{Method: "GET", Path: p}, e
 	})
-	marketingTool(s, b, "marketing_update_placement_text", "Save only the title and body for the exact Cursemark Beat, placement and target using the current version. Does not change rules, publication, history or attribution. Opens no composer and sends nothing.", false, func(a marketingPlacementText) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_update_placement_text", "Save only the title and body for the exact Beat, placement and target using the current version. Does not change rules, publication, history or attribution. Opens no composer and sends nothing.", false, func(a marketingPlacementText) (marketingOperation, error) {
 		if a.TargetID < 1 || a.Version == 0 || a.Title == nil || a.Copy == nil {
 			return marketingOperation{}, fmt.Errorf("supply the exact target, current version, title and copy")
 		}
 		p, e := checkedMarketingPaths(a.Project, "/beats/%d/placements/%d", a.BeatID, a.PlacementID)
 		return marketingOperation{Method: "PATCH", Path: p, Body: a}, e
 	})
-	marketingTool(s, b, "marketing_save_beat", "Create a Cursemark Beat or update it with the current version. Supply name, brief and wishlist or purchase CTA.", false, func(a marketingBeatWrite) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_save_beat", "Create a Beat or update it with the current version. Supply name, brief and wishlist or purchase CTA.", false, func(a marketingBeatWrite) (marketingOperation, error) {
 		if a.CallToAction != "wishlist" && a.CallToAction != "purchase" {
 			return marketingOperation{}, fmt.Errorf("choose wishlist or purchase")
 		}
@@ -325,7 +333,7 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 		p, e := checkedMarketingPaths(a.Project, "/beats/%d", a.BeatID)
 		return marketingOperation{Method: "PUT", Path: p, Body: a}, e
 	})
-	marketingTool(s, b, "marketing_save_target", "Create or update an explicit Cursemark destination or creator. Use only owner-authorized contact data. Omit a creator's email on update to retain the current address. Saving does not run research or send messages.", false, func(a marketingTargetWrite) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_save_target", "Create or update a shared destination or creator. Use only owner-authorized contact data. Omit a creator's email on update to retain the current address. Saving does not run research or send messages.", false, func(a marketingTargetWrite) (marketingOperation, error) {
 		if a.Kind != "destination" && a.Kind != "creator" {
 			return marketingOperation{}, fmt.Errorf("choose destination or creator")
 		}
@@ -357,7 +365,7 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 		}
 		return marketingOperation{Method: "PUT", Path: p, Body: a}, e
 	})
-	marketingTool(s, b, "marketing_set_target_attachment", "Attach or detach a target from a Cursemark Beat. Detaching preserves all placements and attribution.", false, func(a marketingLinkArgs) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_set_target_attachment", "Attach or detach a target from a Beat. Detaching preserves all placements and attribution.", false, func(a marketingLinkArgs) (marketingOperation, error) {
 		if a.Attached == nil {
 			return marketingOperation{}, fmt.Errorf("choose attached true or false")
 		}
@@ -368,7 +376,7 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 		}
 		return marketingOperation{Method: method, Path: p}, e
 	})
-	marketingTool(s, b, "marketing_save_placement", "Save a manually authored Cursemark draft for an optional attached target, edit by current version, or record details of a post published externally. Does not generate, publish or send anything. On edit, pass the full draft and publication fields to retain them.", false, func(a marketingDraftWrite) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_save_placement", "Save a manually authored draft for an optional attached target, edit by current version, or record details of a post published externally. Does not generate, publish or send anything. On edit, pass the full draft and publication fields to retain them.", false, func(a marketingDraftWrite) (marketingOperation, error) {
 		if a.Decision != "hold" && a.Decision != "candidate" {
 			return marketingOperation{}, fmt.Errorf("choose hold or candidate")
 		}
@@ -389,21 +397,21 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 		p, e := checkedMarketingPaths(a.Project, "/targets/%d/research", a.TargetID)
 		return marketingOperation{Method: "PUT", Path: p, Body: a}, e
 	})
-	marketingTool(s, b, "marketing_save_creator_evidence", "Save a creator's separate Cursemark coverage or summarized prior reply facts. Use verified public coverage links, statuses and dates. Keep addresses, correspondence and private links out. Omit sections to preserve them.", false, func(a marketingEvidenceWrite) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_save_creator_evidence", "Save a creator's separate coverage or summarized prior reply facts. Record only coverage or replies about the selected game; use verified public coverage links, statuses and dates. Keep addresses, correspondence and private links out. Omit sections to preserve them.", false, func(a marketingEvidenceWrite) (marketingOperation, error) {
 		if a.Coverage == nil && a.Reply == nil {
 			return marketingOperation{}, fmt.Errorf("provide coverage or reply facts")
 		}
 		p, e := checkedMarketingPaths(a.Project, "/targets/%d/creator-evidence", a.TargetID)
 		return marketingOperation{Method: "PUT", Path: p, Body: a}, e
 	})
-	marketingTool(s, b, "marketing_save_target_impact", "Save dated measured Cursemark observations for a target. Start with marketing_get_target for the current impact_evidence version and observations. Use one row per source permalink. Keep unknown counts null and mixed-game views shared. This never sends anything or updates creator replies, coverage or Steamworks attribution.", false, func(a marketingImpactWrite) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_save_target_impact", "Save dated measured observations for a target. Start with marketing_get_target for the current impact_evidence version and observations. Use one row per source permalink. Keep unknown counts null and mixed-game views shared. This never sends anything or updates creator replies, coverage or Steamworks attribution.", false, func(a marketingImpactWrite) (marketingOperation, error) {
 		if a.Version == nil || a.Observations == nil || len(*a.Observations) > 24 {
 			return marketingOperation{}, fmt.Errorf("supply the current impact version and up to 24 observations")
 		}
 		p, e := checkedMarketingPaths(a.Project, "/targets/%d/impact", a.TargetID)
 		return marketingOperation{Method: "PUT", Path: p, Body: a}, e
 	})
-	marketingTool(s, b, "marketing_save_target_history", "Save independent prior Cursemark outreach and public activity statuses for a chosen target. A verified identity search with no results differs from an unverified identity. For Reddit use prior Casey posts only, not Gmail. Keep inbox links, messages and addresses out. This operation never contacts the target.", false, func(a marketingHistoryWrite) (marketingOperation, error) {
+	marketingTool(s, b, "marketing_save_target_history", "Save independent prior outreach and public activity statuses for a chosen target. A verified identity search with no results differs from an unverified identity. For Reddit use prior Casey posts only, not Gmail. Keep inbox links, messages and addresses out. This operation never contacts the target.", false, func(a marketingHistoryWrite) (marketingOperation, error) {
 		if a.Version == nil || a.History == nil {
 			return marketingOperation{}, fmt.Errorf("supply the current history version and dated facts")
 		}
@@ -411,7 +419,7 @@ func addMarketingTools(s *mcp.Server, b *backend) {
 		return marketingOperation{Method: "PUT", Path: p, Body: a}, e
 	})
 	nondestructive := false
-	mcp.AddTool(s, &mcp.Tool{Name: "marketing_import_steamworks_csv", Description: "Import the complete authenticated Cursemark UTM breakdown for exact dates. Repeated files are idempotent and partial window overlaps are rejected. Requires confirmation and base64 CSV up to 42 KiB; use the portal for larger files.", Annotations: &mcp.ToolAnnotations{DestructiveHint: &nondestructive, IdempotentHint: true}}, func(ctx context.Context, _ *mcp.CallToolRequest, a marketingReportImport) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(s, &mcp.Tool{Name: "marketing_import_steamworks_csv", Description: "Import the complete authenticated UTM breakdown for exact dates. Repeated files are idempotent and partial window overlaps are rejected. Requires confirmation and base64 CSV up to 42 KiB; use the portal for larger files.", Annotations: &mcp.ToolAnnotations{DestructiveHint: &nondestructive, IdempotentHint: true}}, func(ctx context.Context, _ *mcp.CallToolRequest, a marketingReportImport) (*mcp.CallToolResult, any, error) {
 		p, e := checkedMarketingPaths(a.Project, "/reports")
 		if e != nil {
 			return nil, nil, e

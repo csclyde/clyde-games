@@ -14,7 +14,11 @@ const marketingPageLimit = 50
 func marketingMCP(c *gin.Context) bool { return c.GetBool("marketing_mcp") }
 
 func marketingListQuery(c *gin.Context, portalOrder string) *gorm.DB {
-	q := marketingDB(c).Where("project = ?", marketingProject)
+	return marketingListQueryFor(c, marketingProjectFor(c), portalOrder)
+}
+
+func marketingListQueryFor(c *gin.Context, project, portalOrder string) *gorm.DB {
+	q := marketingDB(c).Where("project = ?", project)
 	if c.Query("include_archived") != "1" {
 		q = q.Where("archived_at IS NULL")
 	}
@@ -70,7 +74,7 @@ func archiveMarketingBeat(c *gin.Context) {
 	if !ok {
 		return
 	}
-	archiveMarketing(c, marketingDB(c).Model(&models.MarketingBeat{}).Where("project = ? AND id = ?", marketingProject, id))
+	archiveMarketing(c, marketingDB(c).Model(&models.MarketingBeat{}).Where("project = ? AND id = ?", marketingProjectFor(c), id))
 }
 func archiveMarketingTarget(c *gin.Context) {
 	id, ok := marketingID(c, "target")
@@ -88,5 +92,5 @@ func archiveMarketingPlacement(c *gin.Context) {
 	if !ok {
 		return
 	}
-	archiveMarketing(c, marketingDB(c).Model(&models.MarketingPlacement{}).Where("project = ? AND beat_id = ? AND id = ?", marketingProject, beat, id))
+	archiveMarketing(c, marketingDB(c).Model(&models.MarketingPlacement{}).Where("project = ? AND beat_id = ? AND id = ?", marketingProjectFor(c), beat, id))
 }

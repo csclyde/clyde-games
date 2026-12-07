@@ -250,20 +250,20 @@ func creatorChannelKey(link string) string {
 
 // All writes that introduce new creator identities share the project lock.
 // Email identity is still enforced by the current unique target key.
-func lockMarketingCreatorCatalog(tx *gorm.DB) error {
+func lockMarketingCreatorCatalog(tx *gorm.DB, projectID string) error {
 	var project models.Project
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Where("id = ?", marketingProject).Find(&project).Error
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Where("id = ?", projectID).Take(&project).Error
 	return err
 }
 
 var errDuplicateCreatorChannel = errors.New("creator channel already in catalog")
 
-func rejectDuplicateCreatorChannels(db *gorm.DB, id uint, channels []string) error {
+func rejectDuplicateCreatorChannels(db *gorm.DB, project string, id uint, channels []string) error {
 	if len(channels) == 0 {
 		return nil
 	}
 	var existing []models.MarketingCreator
-	query := db.Model(&models.MarketingTarget{}).Select("id").Where("project = ? AND is_creator = ? AND id != ?", marketingProject, true, id)
+	query := db.Model(&models.MarketingTarget{}).Select("id").Where("project = ? AND is_creator = ? AND id != ?", project, true, id)
 	if err := db.Select("target_id", "channel_urls").Where("target_id IN (?)", query).Find(&existing).Error; err != nil {
 		return err
 	}
@@ -338,11 +338,11 @@ func saveMarketingCreator(c *gin.Context, in marketingTargetInput) {
 		status = 200
 	}
 	err = db.Transaction(func(tx *gorm.DB) error {
-		if err := lockMarketingCreatorCatalog(tx); err != nil {
+		if err := lockMarketingCreatorCatalog(tx, marketingProject); err != nil {
 			return err
 		}
 		if status == 201 {
-			if err := rejectDuplicateCreatorChannels(tx, 0, creatorFields(person).ChannelURLs); err != nil {
+			if err := rejectDuplicateCreatorChannels(tx, marketingProject, 0, creatorFields(person).ChannelURLs); err != nil {
 				return err
 			}
 			if err := tx.Create(&target).Error; err != nil {
@@ -351,12 +351,15 @@ func saveMarketingCreator(c *gin.Context, in marketingTargetInput) {
 			person.TargetID = target.ID
 			return tx.Create(&person).Error
 		}
+		if _, err := readTarget(tx, target.ID); err != nil {
+			return err
+		}
 		prior, err := readMarketingCreator(tx, target.ID)
 		if err != nil {
 			return err
 		}
 		if person.ChannelURLs != prior.ChannelURLs {
-			if err := rejectDuplicateCreatorChannels(tx, target.ID, creatorFields(person).ChannelURLs); err != nil {
+			if err := rejectDuplicateCreatorChannels(tx, marketingProject, target.ID, creatorFields(person).ChannelURLs); err != nil {
 				return err
 			}
 		}
@@ -389,7 +392,7 @@ func saveMarketingCreator(c *gin.Context, in marketingTargetInput) {
 		marketingTargetError(c, err)
 		return
 	}
-	out, err := targetPrivateDetails(db, target)
+	out, err := targetPrivateDetails(db, marketingProjectFor(c), target)
 	if err != nil {
 		marketingDBError(c, err)
 		return
@@ -474,11 +477,11 @@ func importMarketingCreators(c *gin.Context) {
 	}
 	added := 0
 	err = marketingDB(c).Transaction(func(tx *gorm.DB) error {
-		if err := lockMarketingCreatorCatalog(tx); err != nil {
+		if err := lockMarketingCreatorCatalog(tx, marketingProject); err != nil {
 			return err
 		}
 		for _, row := range rows {
-			if err := rejectDuplicateCreatorChannels(tx, 0, creatorFields(row.creator).ChannelURLs); err != nil {
+			if err := rejectDuplicateCreatorChannels(tx, marketingProject, 0, creatorFields(row.creator).ChannelURLs); err != nil {
 				if errors.Is(err, errDuplicateCreatorChannel) {
 					continue
 				}
