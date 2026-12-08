@@ -1,4 +1,5 @@
 const { Client, GatewayIntentBits, Partials } = require("discord.js");
+const { createFarfieldQueue } = require("./farfieldQueue");
 const { readConfig } = require("./config");
 const { createFeedbackClient } = require("./feedbackClient");
 const { registerFeedbackReactionHandler } = require("./discordFeedback");
@@ -25,9 +26,14 @@ const client = new Client({
 
 client.once("ready", (readyClient) => {
   console.log(`LittleClyde is watching as ${readyClient.user.tag}`);
-  startFeedbackBridge(client, feedbackClient, config);
+  startFeedbackBridge(client, feedbackClient, config, console, 9992, farfieldQueue);
 });
 
+const farfieldQueue = createFarfieldQueue(config);
+if (farfieldQueue) client.on("messageCreate", message => {
+  try { farfieldQueue.capture(message, client.user?.id); }
+  catch { console.error("Could not persist a Farfield proposal"); }
+});
 const feedbackClient = createFeedbackClient(config);
 registerFeedbackReactionHandler(client, feedbackClient, config);
 registerGoodTimesModerationHandler(client, config);

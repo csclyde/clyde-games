@@ -71,7 +71,38 @@ async function markSelected(client,feedbackClient,id){const {status,source,chann
  try{if(!status.manual_trigger_id&&!hasBug(message))await message.react(BUG_EMOJI);result.bug_marked=hasBug(message)||!status.manual_trigger_id}catch{return {...result,error:"Bug reaction failed; retry intake"}}
  try{await target.react(SUCCESS_EMOJI);result.check_marked=true}catch{result.error="Check reaction failed; retry intake"};return result}
 async function sourceCatalog(client){const items=[];for(const guild of client.guilds.cache.values()){const channels=await guild.channels.fetch();for(const c of channels.values()){if(!c||![0,5,15].includes(c.type))continue;const p=c.permissionsFor(client.user);items.push({id:c.id,guildId:guild.id,kind:c.type===15?"discord_forum":"discord_text",name:c.name,parentId:c.parentId,canRead:Boolean(p?.has(["ViewChannel","ReadMessageHistory"])),canReact:Boolean(p?.has("AddReactions"))})}}return {items}}
-function startFeedbackBridge(client,feedbackClient,config,logger=console,listenPort=9992){const token=config.feedbackIngestToken;if(!token||token.length<32){logger.error("Feedback bridge disabled: token unavailable");return null};const expected=Buffer.from(`Bearer ${token}`);const server=http.createServer(async(req,res)=>{const supplied=Buffer.from(req.headers.authorization||"");const send=(status,value)=>{res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value))};if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return send(401,{error:"unauthorized"});if(req.headers.origin)return send(403,{error:"browser origins forbidden"});try{const u=new URL(req.url,"http://127.0.0.1");
+function startFeedbackBridge(client,feedbackClient,config,logger=console,listenPort=9992,farfieldQueue=null){const token=config.feedbackIngestToken;if(!token||token.length<32){logger.error("Feedback bridge disabled: token unavailable");return null};const expected=Buffer.from(`Bearer ${token}`);const server=http.createServer(async(req,res)=>{const supplied=Buffer.from(req.headers.authorization||"");const send=(status,value)=>{res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value))};if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return send(401,{error:"unauthorized"});if(req.headers.origin)return send(403,{error:"browser origins forbidden"});try{const u=new URL(req.url,"http://127.0.0.1");
+
+    if (u.pathname === "/farfield/queue" || u.pathname === "/farfield/notice") {
+      if (!farfieldQueue) return send(503, { error: "Farfield queue not configured" });
+      if (req.method === "GET" && u.pathname.endsWith("/queue")) {
+        const after = u.searchParams.get("after") ?? "0";
+        const limit = u.searchParams.get("limit") ?? "20";
+        if (!/^\d{1,5}$/.test(after) || !/^\d{1,2}$/.test(limit) || Number(limit) < 1 || Number(limit) > 50) {
+          return send(400, { error: "invalid cursor or limit" });
+        }
+        const page = farfieldQueue.list(Number(after), Number(limit));
+        return page ? send(200, page) : send(400, { error: "cursor ahead of queue" });
+      }
+      if (req.method === "POST" && u.pathname.endsWith("/notice")) {
+        let raw = Buffer.alloc(0);
+        let oversized = false;
+        for await (const chunk of req) {
+          if (oversized || raw.length + chunk.length > 8192) { oversized = true; continue; }
+          raw = Buffer.concat([raw, chunk]);
+        }
+        if (oversized) return send(413, { error: "notice too large" });
+        let data;
+        try { data = JSON.parse(raw.toString("utf8")); } catch { return send(400, { error: "invalid notice" }); }
+        if (typeof data?.commit !== "string" || !/^[0-9a-f]{40}$/i.test(data.commit) ||
+            typeof data.summary !== "string" || !data.summary.trim() || [...data.summary].length > 1500) {
+          return send(400, { error: "invalid commit or summary" });
+        }
+        const result = await farfieldQueue.publish(client, data.commit, data.summary.trim());
+        return send({ sent: 200, uncertain: 409, unavailable: 403, invalid: 400 }[result.status] || 502, result);
+      }
+      return send(405, { error: "method not allowed" });
+    }
     if (req.method === "GET" && u.pathname.startsWith("/discord-read/")) {
       try {
         return send(200, await readDiscordPath(client, config.discordReadGuildId, u));

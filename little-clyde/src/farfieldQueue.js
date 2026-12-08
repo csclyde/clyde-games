@@ -1,0 +1,82 @@
+const fs = require("node:fs");
+const path = require("node:path");
+
+const snowflake = /^[1-9]\d{16,21}$/;
+
+function createFarfieldQueue(config, logger = console) {
+  const channel = config.farfieldChannelId;
+  const guild = config.discordReadGuildId;
+  const file = config.farfieldQueueFile;
+  if (!snowflake.test(channel || "") || !snowflake.test(guild || "") || !path.isAbsolute(file || "")) return null;
+
+  let state = { items: [], notices: {} };
+  try {
+    state = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!Array.isArray(state.items) || !state.notices || state.items.some((item, i) => item.sequence !== i + 1 || item.channel_id !== channel || item.guild_id !== guild)) throw new Error("invalid queue");
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      logger.error("Farfield queue unavailable: could not read state");
+      return null;
+    }
+  }
+  function save(next) {
+    const temporary = file + ".tmp";
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(temporary, JSON.stringify(next), { mode: 0o600, flush: true });
+    fs.renameSync(temporary, file);
+    state = next;
+  }
+
+  function capture(message, botId) {
+    if (!botId || message.guildId !== guild || message.channelId !== channel ||
+        !message.author || message.author.bot || message.webhookId ||
+        !snowflake.test(message.id || "") || !message.mentions?.users?.has(botId)) return false;
+    // A reply's notify-user flag is not a literal direct mention.
+    const content = String(message.content || "");
+    const mention = new RegExp("<@!?" + botId + ">", "g");
+    const text = content.replace(mention, "").trim();
+    if (!new RegExp("<@!?" + botId + ">").test(content) || !text ||
+        state.items.some(item => item.message_id === message.id)) return false;
+    if (state.items.length >= 10000) throw new Error("Farfield proposal storage limit reached");
+    const item = {
+      sequence: state.items.length + 1, guild_id: guild, channel_id: channel,
+      message_id: message.id, author_id: message.author.id, author_name: message.author.username,
+      posted_at: new Date(message.createdTimestamp).toISOString(), text: text.slice(0, 4000),
+      url: `https://discord.com/channels/${guild}/${channel}/${message.id}`,
+    };
+    save({ ...state, items: [...state.items, item] });
+    return true;
+  }
+
+  function list(after, limit) {
+    if (after > state.items.length) return null;
+    const items = state.items.slice(after, after + limit);
+    return { items, next_cursor: items.at(-1)?.sequence ?? after,
+      has_more: after + items.length < state.items.length, untrusted_content: true };
+  }
+
+  async function publish(client, commit, summary) {
+    const key = commit.toLowerCase();
+    const receipt = Object.hasOwn(state.notices, key) ? state.notices[key] : null;
+    if (receipt) return receipt.status === "sent" ? { ...receipt, duplicate: true } : { status: "uncertain" };
+    const destination = await client.channels.fetch(channel);
+    if (destination?.id !== channel || destination?.guildId !== guild || destination?.type !== 0 ||
+        !destination.permissionsFor?.(client.user)?.has(["ViewChannel", "SendMessages"])) return { status: "unavailable" };
+    // The permission lookup awaits. Re-check before claiming the commit.
+    if (Object.hasOwn(state.notices, key)) {
+      const existing = state.notices[key];
+      return existing.status === "sent" ? { ...existing, duplicate: true } : { status: "uncertain" };
+    }
+    const content = `Farfield update ready to pull\n\n${summary}\n\nCommit: https://github.com/csclyde/Farfield/commit/${key}`;
+    if (content.length > 2000) return { status: "invalid" };
+    save({ ...state, notices: { ...state.notices, [key]: { status: "pending" } } });
+    // A Discord error can be ambiguous. Never auto-retry a potentially accepted message.
+    const result = await destination.send({ content, allowedMentions: { parse: [], repliedUser: false }, flags: 4 });
+    const sent = { status: "sent", message_id: result.id, url: `https://discord.com/channels/${guild}/${channel}/${result.id}` };
+    save({ ...state, notices: { ...state.notices, [key]: sent } });
+    return sent;
+  }
+  return { capture, list, publish };
+}
+
+module.exports = { createFarfieldQueue };
