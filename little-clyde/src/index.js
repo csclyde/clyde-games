@@ -1,5 +1,5 @@
 const { Client, GatewayIntentBits, Partials } = require("discord.js");
-const { createFarfieldQueue } = require("./farfieldQueue");
+const { createFarfieldQueue, registerFarfieldCapture } = require("./farfieldQueue");
 const { readConfig } = require("./config");
 const { createFeedbackClient } = require("./feedbackClient");
 const { registerFeedbackReactionHandler } = require("./discordFeedback");
@@ -30,10 +30,7 @@ client.once("ready", (readyClient) => {
 });
 
 const farfieldQueue = createFarfieldQueue(config);
-if (farfieldQueue) client.on("messageCreate", message => {
-  try { farfieldQueue.capture(message, client.user?.id); }
-  catch { console.error("Could not persist a Farfield proposal"); }
-});
+registerFarfieldCapture(client, farfieldQueue);
 const feedbackClient = createFeedbackClient(config);
 registerFeedbackReactionHandler(client, feedbackClient, config);
 registerGoodTimesModerationHandler(client, config);

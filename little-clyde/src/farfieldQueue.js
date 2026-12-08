@@ -79,4 +79,21 @@ function createFarfieldQueue(config, logger = console) {
   return { capture, list, publish };
 }
 
-module.exports = { createFarfieldQueue };
+function registerFarfieldCapture(client, queue, logger = console) {
+  if (!queue) return;
+  client.on("messageCreate", async message => {
+    try {
+      if (!queue.capture(message, client.user?.id)) return;
+    } catch {
+      logger.error("Could not persist a Farfield proposal");
+      return;
+    }
+    try {
+      await message.react("\u2705");
+    } catch {
+      logger.warn("Farfield proposal saved but Discord rejected its confirmation reaction");
+    }
+  });
+}
+
+module.exports = { createFarfieldQueue, registerFarfieldCapture };

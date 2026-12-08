@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createFarfieldQueue } = require("../src/farfieldQueue");
+const { createFarfieldQueue, registerFarfieldCapture } = require("../src/farfieldQueue");
 
 const guild = "111111111111111111", channel = "222222222222222222", bot = "333333333333333333";
 function setup(t) {
@@ -71,4 +71,32 @@ test("completion notice is scoped, has no mentions, cannot duplicate and survive
   await assert.rejects(restarted.publish(failureClient, other, "test"));
   assert.equal((await createFarfieldQueue(config).publish(client, other, "retry")).status, "uncertain");
   assert.equal(calls.length, 1);
+});
+test("reacts only after a new proposal is durable; rejected reactions preserve it", async t => {
+  const { config, queue, message } = setup(t);
+  let event;
+  const logs = [], reactions = [];
+  const logger = { error: value => logs.push(value), warn: value => logs.push(value) };
+  const client = { user: { id: bot }, on: (name, handler) => {
+    assert.equal(name, "messageCreate");
+    event = handler;
+  } };
+  registerFarfieldCapture(client, queue, logger);
+  const first = "555555555555555555", second = "555555555555555554";
+  const react = async emoji => {
+    assert.equal(createFarfieldQueue(config).list(0, 1).items[0].message_id, first);
+    reactions.push(emoji);
+  };
+  await event(message(first, { channelId: "777777777777777777", react }));
+  await event(message(first, { react }));
+  await event(message(first, { react }));
+  assert.deepEqual(reactions, ["\u2705"]);
+  await event(message(second, { react: async () => { throw new Error("missing permissions"); } }));
+  assert.equal(logs.length, 1);
+  assert.equal(createFarfieldQueue(config).list(1, 1).items[0].message_id, second);
+
+  registerFarfieldCapture(client, { capture() { throw new Error("no storage"); } }, logger);
+  await event(message("555555555555555553", { react }));
+  assert.equal(logs.length, 2);
+  assert.deepEqual(reactions, ["\u2705"]);
 });
