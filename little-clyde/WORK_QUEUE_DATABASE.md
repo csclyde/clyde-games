@@ -30,7 +30,12 @@ Authenticated MCP:
 - set_work_queue_status: pass project (farfield or heptagram), the exact
   message_id and one status. Use new to reopen. The update is idempotent and
   only changes the specified item. It never deletes or posts anything.
-- Existing Farfield release notices retain their commit-keyed receipts.
+- Display each request using its per-project sequence (Farfield #2, Heptagram
+  #2), never its row position in a filtered list. To resolve #N, read that
+  project's queue with after=N-1 and limit=1, with no status filter. Only an
+  exact sequence match identifies the message_id to update.
+- Existing Farfield release notices retain their commit-keyed receipts and do
+  not update the associated request's status.
 
 The bot acknowledges new requests only after a committed insert. A Discord
 message is a proposal, not authorization to run work or change the status.
