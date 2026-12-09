@@ -1,11 +1,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { makePostgresQueue } = require("./postgresWorkQueue");
 
 const snowflake = /^[1-9]\d{16,21}$/;
 
 function createFarfieldQueue(config, logger = console) {
   return createWorkQueue({
     channel: config.farfieldChannelId, guild: config.discordReadGuildId, file: config.farfieldQueueFile,
+    project: "farfield", pool: config.workQueueDb,
     label: "Farfield", releaseCommitBase: "https://github.com/csclyde/Farfield/commit/",
   }, logger);
 }
@@ -13,17 +15,21 @@ function createFarfieldQueue(config, logger = console) {
 function createHeptagramQueue(config, logger = console) {
   const channel = config.heptagramChannelId;
   const file = config.heptagramQueueFile;
-  if (!channel || !file) return null;
+  if (!channel || (!config.workQueueDb && !file)) return null;
   if (channel === config.farfieldChannelId ||
-      (config.farfieldQueueFile && path.resolve(file) === path.resolve(config.farfieldQueueFile))) {
+      (!config.workQueueDb && config.farfieldQueueFile && path.resolve(file) === path.resolve(config.farfieldQueueFile))) {
     logger.error("Heptagram queue unavailable: Farfield and Heptagram must use separate channels and state files");
     return null;
   }
-  return createWorkQueue({ channel, guild: config.discordReadGuildId, file, label: "Heptagram" }, logger);
+  return createWorkQueue({ channel, guild: config.discordReadGuildId, file, label: "Heptagram",
+    project: "heptagram", pool: config.workQueueDb }, logger);
 }
 
-function createWorkQueue({ channel, guild, file, label, releaseCommitBase }, logger) {
-  if (!snowflake.test(channel || "") || !snowflake.test(guild || "") || !path.isAbsolute(file || "")) return null;
+function createWorkQueue(scope, logger) {
+  const { channel, guild, file, label, releaseCommitBase, pool } = scope;
+  if (!snowflake.test(channel || "") || !snowflake.test(guild || "")) return null;
+  if (pool) return makePostgresQueue(pool, { ...scope, proposalFromMessage });
+  if (!path.isAbsolute(file || "")) return null;
 
   let state = { items: [], notices: {} };
   try {
@@ -44,23 +50,10 @@ function createWorkQueue({ channel, guild, file, label, releaseCommitBase }, log
   }
 
   function capture(message, botId) {
-    if (!botId || message.guildId !== guild || message.channelId !== channel ||
-        !message.author || message.author.bot || message.webhookId ||
-        !snowflake.test(message.id || "") || !message.mentions?.users?.has(botId)) return false;
-    // A reply's notify-user flag is not a literal direct mention.
-    const content = String(message.content || "");
-    const mention = new RegExp("<@!?" + botId + ">", "g");
-    const text = content.replace(mention, "").trim();
-    if (!new RegExp("<@!?" + botId + ">").test(content) || !text ||
-        state.items.some(item => item.message_id === message.id)) return false;
+    const item = proposalFromMessage(message, botId, guild, channel);
+    if (!item || state.items.some(existing => existing.message_id === item.message_id)) return false;
     if (state.items.length >= 10000) throw new Error(label + " proposal storage limit reached");
-    const item = {
-      sequence: state.items.length + 1, guild_id: guild, channel_id: channel,
-      message_id: message.id, author_id: message.author.id, author_name: message.author.username,
-      posted_at: new Date(message.createdTimestamp).toISOString(), text: text.slice(0, 4000),
-      url: `https://discord.com/channels/${guild}/${channel}/${message.id}`,
-    };
-    save({ ...state, items: [...state.items, item] });
+    save({ ...state, items: [...state.items, { ...item, sequence: state.items.length + 1 }] });
     return true;
   }
 
@@ -95,6 +88,23 @@ function createWorkQueue({ channel, guild, file, label, releaseCommitBase }, log
   return releaseCommitBase ? { capture, list, publish } : { capture, list };
 }
 
+function proposalFromMessage(message, botId, guild, channel) {
+  if (!botId || message.guildId !== guild || message.channelId !== channel ||
+      !message.author || message.author.bot || message.webhookId ||
+      !snowflake.test(message.id || "") || !message.mentions?.users?.has(botId)) return null;
+  // A reply's notify-user flag is not a literal direct mention.
+  const content = String(message.content || "");
+  const mention = new RegExp("<@!?" + botId + ">", "g");
+  const text = content.replace(mention, "").trim();
+  if (!new RegExp("<@!?" + botId + ">").test(content) || !text) return null;
+  return {
+    guild_id: guild, channel_id: channel, message_id: message.id,
+    author_id: message.author.id, author_name: message.author.username,
+    posted_at: new Date(message.createdTimestamp).toISOString(), text: text.slice(0, 4000),
+    url: "https://discord.com/channels/" + guild + "/" + channel + "/" + message.id,
+  };
+}
+
 function registerFarfieldCapture(client, queue, logger = console) {
   registerWorkCapture(client, queue, "Farfield", logger);
 }
@@ -107,7 +117,7 @@ function registerWorkCapture(client, queue, label, logger) {
   if (!queue) return;
   client.on("messageCreate", async message => {
     try {
-      if (!queue.capture(message, client.user?.id)) return;
+      if (!await queue.capture(message, client.user?.id)) return;
     } catch {
       logger.error("Could not persist a " + label + " proposal");
       return;

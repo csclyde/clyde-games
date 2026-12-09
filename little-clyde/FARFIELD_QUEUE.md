@@ -19,3 +19,9 @@ destructive consume) and `post_farfield_release_notice` (one fixed channel,
 mentions suppressed, idempotency by commit SHA). No Discord posting tool
 for arbitrary channels is added here. If a send has an uncertain result,
 check the Discord channel; do not automatically try again.
+## Statuses and storage
+
+Production uses the dedicated little_clyde PostgreSQL database and no longer
+writes the legacy JSON state. Filter list_farfield_work_queue by status, or
+set_work_queue_status for an individual Farfield request. The old list cursor
+and completion receipts are retained. See WORK_QUEUE_DATABASE.md.

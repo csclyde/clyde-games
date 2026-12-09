@@ -20,6 +20,7 @@ function readConfig() {
     farfieldQueueFile: process.env.FARFIELD_QUEUE_FILE || "",
     heptagramChannelId: process.env.DISCORD_HEPTAGRAM_CHANNEL_ID || "",
     heptagramQueueFile: process.env.HEPTAGRAM_QUEUE_FILE || "",
+    workQueueDatabaseURL: process.env.WORK_QUEUE_DATABASE_URL || "",
     discordReadGuildId: process.env.DISCORD_READ_GUILD_ID || "",
     feedbackInternalUrl: process.env.FEEDBACK_INTERNAL_URL || "http://127.0.0.1:9990/internal/discord",
     feedbackApiUrl: process.env.FEEDBACK_API_URL || "http://localhost:9990/feedback",

@@ -30,12 +30,55 @@ func mcpHeptagramQueue(c *gin.Context) {
 func mcpProjectQueue(c *gin.Context, label, path string) {
 	after, a := strconv.Atoi(c.DefaultQuery("after", "0"))
 	limit, l := strconv.Atoi(c.DefaultQuery("limit", "20"))
-	if a != nil || l != nil || after < 0 || after > 10000 || limit < 1 || limit > 50 {
+	status := c.Query("status")
+	if a != nil || l != nil || after < 0 || after > 2147483647 || limit < 1 || limit > 50 ||
+		(status != "" && !validWorkQueueStatus(status)) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid " + label + " queue cursor or limit"})
 		return
 	}
 	query := url.Values{"after": {strconv.Itoa(after)}, "limit": {strconv.Itoa(limit)}}
+	if status != "" {
+		query.Set("status", status)
+	}
 	mcpWorkQueueCall(c, http.MethodGet, path+"?"+query.Encode(), nil, "Little Clyde could not read the "+label+" queue.")
+}
+
+type workQueueStatusBody struct {
+	Status string `json:"status"`
+}
+
+func validWorkQueueStatus(status string) bool {
+	switch status {
+	case "new", "in_progress", "complete", "wont_do":
+		return true
+	}
+	return false
+}
+
+var workQueueMessageIDPattern = regexp.MustCompile("^[1-9][0-9]{16,21}$")
+
+func mcpFarfieldQueueStatus(c *gin.Context)  { mcpSetWorkQueueStatus(c, "farfield") }
+func mcpHeptagramQueueStatus(c *gin.Context) { mcpSetWorkQueueStatus(c, "heptagram") }
+
+func mcpSetWorkQueueStatus(c *gin.Context, project string) {
+	id := c.Param("id")
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+	var body workQueueStatusBody
+	if !workQueueMessageIDPattern.MatchString(id) || c.ShouldBindJSON(&body) != nil || !validWorkQueueStatus(body.Status) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid work queue message ID or status"})
+		return
+	}
+	var result json.RawMessage
+	err := discordBotCall(c.Request.Context(), http.MethodPatch, "/"+project+"/queue/"+id+"/status", body, &result)
+	if err == discordBotHTTPError(http.StatusNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "No request with that message ID in the selected queue"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Little Clyde could not save the work queue status"})
+		return
+	}
+	c.Data(http.StatusOK, "application/json", result)
 }
 
 func mcpFarfieldNotice(c *gin.Context) {

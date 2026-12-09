@@ -16,3 +16,12 @@ Use list_heptagram_work_queue in the authenticated Clyde Games Admin MCP
 or the separate $heptagram-work-queue Codex skill. Its read cursor and
 durable queue are independent of Farfield; neither read marks work done.
 Heptagram has no automatic execution or posting capability.
+
+## Statuses and storage
+
+Production uses the dedicated little_clyde database on the existing PostgreSQL
+service. Statuses are new, in_progress, complete, and wont_do. New is also the
+reopen action. Use list_heptagram_work_queue with a status to filter the queue;
+use set_work_queue_status with project heptagram and the exact message ID to
+change one item. Neither call posts in Discord or touches Farfield.
+See WORK_QUEUE_DATABASE.md for provisioning and migration.

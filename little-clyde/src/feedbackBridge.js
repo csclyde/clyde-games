@@ -1,3 +1,4 @@
+const { WORK_STATUSES } = require("./postgresWorkQueue");
 const http=require("node:http");
 const {timingSafeEqual}=require("node:crypto");
 const {buildFeedbackPayload,SUCCESS_EMOJI}=require("./discordFeedback");
@@ -73,16 +74,38 @@ async function markSelected(client,feedbackClient,id){const {status,source,chann
 async function sourceCatalog(client){const items=[];for(const guild of client.guilds.cache.values()){const channels=await guild.channels.fetch();for(const c of channels.values()){if(!c||![0,5,15].includes(c.type))continue;const p=c.permissionsFor(client.user);items.push({id:c.id,guildId:guild.id,kind:c.type===15?"discord_forum":"discord_text",name:c.name,parentId:c.parentId,canRead:Boolean(p?.has(["ViewChannel","ReadMessageHistory"])),canReact:Boolean(p?.has("AddReactions"))})}}return {items}}
 function startFeedbackBridge(client,feedbackClient,config,logger=console,listenPort=9992,farfieldQueue=null,heptagramQueue=null){const token=config.feedbackIngestToken;if(!token||token.length<32){logger.error("Feedback bridge disabled: token unavailable");return null};const expected=Buffer.from(`Bearer ${token}`);const server=http.createServer(async(req,res)=>{const supplied=Buffer.from(req.headers.authorization||"");const send=(status,value)=>{res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value))};if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return send(401,{error:"unauthorized"});if(req.headers.origin)return send(403,{error:"browser origins forbidden"});try{const u=new URL(req.url,"http://127.0.0.1");
 
+    const statusRoute = /^\/(farfield|heptagram)\/queue\/([1-9]\d{16,21})\/status$/.exec(u.pathname);
+    if (statusRoute) {
+      if (req.method !== "PATCH") return send(405, { error: "method not allowed" });
+      const queue = statusRoute[1] === "farfield" ? farfieldQueue : heptagramQueue;
+      if (!queue?.setStatus) return send(503, { error: "PostgreSQL work queue not configured" });
+      let raw = Buffer.alloc(0);
+      let oversized = false;
+      for await (const chunk of req) {
+        if (oversized || raw.length + chunk.length > 1024) { oversized = true; continue; }
+        raw = Buffer.concat([raw, chunk]);
+      }
+      if (oversized) return send(413, { error: "status payload too large" });
+      let data;
+      try { data = JSON.parse(raw.toString("utf8")); } catch { return send(400, { error: "invalid status payload" }); }
+      if (!WORK_STATUSES.has(data?.status)) return send(400, { error: "invalid work queue status" });
+      const item = await queue.setStatus(statusRoute[2], data.status);
+      return item ? send(200, item) : send(404, { error: "request not found in this queue" });
+    }
     if (u.pathname === "/farfield/queue" || u.pathname === "/heptagram/queue") {
       const queue = u.pathname === "/farfield/queue" ? farfieldQueue : heptagramQueue;
       if (!queue) return send(503, { error: "Work queue not configured" });
       if (req.method === "GET") {
         const after = u.searchParams.get("after") ?? "0";
         const limit = u.searchParams.get("limit") ?? "20";
-        if (!/^\d{1,5}$/.test(after) || !/^\d{1,2}$/.test(limit) || Number(limit) < 1 || Number(limit) > 50) {
+        const status = u.searchParams.get("status") || "";
+        if (status && !WORK_STATUSES.has(status)) return send(400, { error: "invalid work queue status filter" });
+        if (status && !queue.setStatus) return send(503, { error: "PostgreSQL work queue not configured" });
+        if (!/^\d{1,10}$/.test(after) || Number(after) > 2147483647 ||
+            !/^\d{1,2}$/.test(limit) || Number(limit) < 1 || Number(limit) > 50) {
           return send(400, { error: "invalid cursor or limit" });
         }
-        const page = queue.list(Number(after), Number(limit));
+        const page = await queue.list(Number(after), Number(limit), status);
         return page ? send(200, page) : send(400, { error: "cursor ahead of queue" });
       }
       return send(405, { error: "method not allowed" });

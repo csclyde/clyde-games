@@ -14,6 +14,13 @@ try {
   process.exit(1);
 }
 
+if (config.workQueueDatabaseURL) {
+  const { Pool } = require("pg");
+  config.workQueueDb = new Pool({ connectionString: config.workQueueDatabaseURL, max: 4,
+    connectionTimeoutMillis: 4000, statement_timeout: 6000 });
+  config.workQueueDb.on("error", () => console.error("PostgreSQL work queue connection interrupted"));
+}
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,

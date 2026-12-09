@@ -6,6 +6,8 @@ func registerMCPDiscord(g *gin.RouterGroup) {
 	g.GET("/discord/batch", mcpDiscordBatch)
 	g.GET("/discord/farfield/queue", mcpFarfieldQueue)
 	g.GET("/discord/heptagram/queue", mcpHeptagramQueue)
+	g.PATCH("/discord/farfield/queue/:id/status", mcpFarfieldQueueStatus)
+	g.PATCH("/discord/heptagram/queue/:id/status", mcpHeptagramQueueStatus)
 	g.POST("/discord/farfield/notice", mcpFarfieldNotice)
 	g.GET("/discord/asset-threads/:id/messages", mcpDiscordAssetThreadPage)
 	g.GET("/discord/read/channels", mcpLiveDiscordChannels)

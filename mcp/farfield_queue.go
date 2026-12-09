@@ -14,8 +14,9 @@ import (
 )
 
 type discordWorkQueueArgs struct {
-	After int `json:"after,omitempty" jsonschema:"Last saved next_cursor, or zero when reading for the first time"`
-	Limit int `json:"limit,omitempty" jsonschema:"Page size, 1 to 50; default 20"`
+	Status string `json:"status,omitempty" jsonschema:"Optional status filter: new, in_progress, complete, or wont_do; omit for all statuses"`
+	After  int    `json:"after,omitempty" jsonschema:"Last saved next_cursor, or zero when reading for the first time"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"Page size, 1 to 50; default 20"`
 }
 
 type farfieldNoticeArgs struct {
@@ -52,10 +53,48 @@ func addDiscordQueueReader(s *mcp.Server, b *backend, project, name, path, chann
 		if args.Limit == 0 {
 			args.Limit = 20
 		}
-		if args.After < 0 || args.After > 10000 || args.Limit < 1 || args.Limit > 50 {
+		if args.After < 0 || args.After > 2147483647 || args.Limit < 1 || args.Limit > 50 ||
+			(args.Status != "" && !validWorkQueueStatus(args.Status)) {
 			return nil, nil, fmt.Errorf("invalid %s queue cursor or limit", project)
 		}
 		q := url.Values{"after": {strconv.Itoa(args.After)}, "limit": {strconv.Itoa(args.Limit)}}
+		if args.Status != "" {
+			q.Set("status", args.Status)
+		}
 		return b.call(ctx, http.MethodGet, path+"?"+q.Encode())
+	})
+}
+
+type workQueueStatusBody struct {
+	Status string `json:"status"`
+}
+
+type workQueueStatusArgs struct {
+	Project   string `json:"project" jsonschema:"Exactly farfield or heptagram"`
+	MessageID string `json:"message_id" jsonschema:"Exact Discord message ID returned by the selected queue"`
+	Status    string `json:"status" jsonschema:"New state: new, in_progress, complete, or wont_do"`
+}
+
+var workQueueMessageID = regexp.MustCompile("^[1-9][0-9]{16,21}$")
+
+func validWorkQueueStatus(status string) bool {
+	switch status {
+	case "new", "in_progress", "complete", "wont_do":
+		return true
+	}
+	return false
+}
+
+func addWorkQueueStatusTool(s *mcp.Server, b *backend) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "set_work_queue_status",
+		Description: "Change one existing Little Clyde request in the explicitly selected project queue. Use only for a Casey-authorized item and status. This preserves the request and does not post to Discord, start work, or alter the other queue. Set new to reopen the request.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args workQueueStatusArgs) (*mcp.CallToolResult, any, error) {
+		if (args.Project != "farfield" && args.Project != "heptagram") || !workQueueMessageID.MatchString(args.MessageID) ||
+			!validWorkQueueStatus(args.Status) {
+			return nil, nil, fmt.Errorf("invalid project, message ID, or work queue status")
+		}
+		return b.callJSON(ctx, http.MethodPatch, "/discord/"+args.Project+"/queue/"+args.MessageID+"/status", workQueueStatusBody{Status: args.Status})
 	})
 }
