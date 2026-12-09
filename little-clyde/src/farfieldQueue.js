@@ -4,9 +4,25 @@ const path = require("node:path");
 const snowflake = /^[1-9]\d{16,21}$/;
 
 function createFarfieldQueue(config, logger = console) {
-  const channel = config.farfieldChannelId;
-  const guild = config.discordReadGuildId;
-  const file = config.farfieldQueueFile;
+  return createWorkQueue({
+    channel: config.farfieldChannelId, guild: config.discordReadGuildId, file: config.farfieldQueueFile,
+    label: "Farfield", releaseCommitBase: "https://github.com/csclyde/Farfield/commit/",
+  }, logger);
+}
+
+function createHeptagramQueue(config, logger = console) {
+  const channel = config.heptagramChannelId;
+  const file = config.heptagramQueueFile;
+  if (!channel || !file) return null;
+  if (channel === config.farfieldChannelId ||
+      (config.farfieldQueueFile && path.resolve(file) === path.resolve(config.farfieldQueueFile))) {
+    logger.error("Heptagram queue unavailable: Farfield and Heptagram must use separate channels and state files");
+    return null;
+  }
+  return createWorkQueue({ channel, guild: config.discordReadGuildId, file, label: "Heptagram" }, logger);
+}
+
+function createWorkQueue({ channel, guild, file, label, releaseCommitBase }, logger) {
   if (!snowflake.test(channel || "") || !snowflake.test(guild || "") || !path.isAbsolute(file || "")) return null;
 
   let state = { items: [], notices: {} };
@@ -15,7 +31,7 @@ function createFarfieldQueue(config, logger = console) {
     if (!Array.isArray(state.items) || !state.notices || state.items.some((item, i) => item.sequence !== i + 1 || item.channel_id !== channel || item.guild_id !== guild)) throw new Error("invalid queue");
   } catch (error) {
     if (error.code !== "ENOENT") {
-      logger.error("Farfield queue unavailable: could not read state");
+      logger.error(label + " queue unavailable: could not read state");
       return null;
     }
   }
@@ -37,7 +53,7 @@ function createFarfieldQueue(config, logger = console) {
     const text = content.replace(mention, "").trim();
     if (!new RegExp("<@!?" + botId + ">").test(content) || !text ||
         state.items.some(item => item.message_id === message.id)) return false;
-    if (state.items.length >= 10000) throw new Error("Farfield proposal storage limit reached");
+    if (state.items.length >= 10000) throw new Error(label + " proposal storage limit reached");
     const item = {
       sequence: state.items.length + 1, guild_id: guild, channel_id: channel,
       message_id: message.id, author_id: message.author.id, author_name: message.author.username,
@@ -67,7 +83,7 @@ function createFarfieldQueue(config, logger = console) {
       const existing = state.notices[key];
       return existing.status === "sent" ? { ...existing, duplicate: true } : { status: "uncertain" };
     }
-    const content = `Farfield update ready to pull\n\n${summary}\n\nCommit: https://github.com/csclyde/Farfield/commit/${key}`;
+    const content = `${label} update ready to pull\n\n${summary}\n\nCommit: ${releaseCommitBase}${key}`;
     if (content.length > 2000) return { status: "invalid" };
     save({ ...state, notices: { ...state.notices, [key]: { status: "pending" } } });
     // A Discord error can be ambiguous. Never auto-retry a potentially accepted message.
@@ -76,24 +92,32 @@ function createFarfieldQueue(config, logger = console) {
     save({ ...state, notices: { ...state.notices, [key]: sent } });
     return sent;
   }
-  return { capture, list, publish };
+  return releaseCommitBase ? { capture, list, publish } : { capture, list };
 }
 
 function registerFarfieldCapture(client, queue, logger = console) {
+  registerWorkCapture(client, queue, "Farfield", logger);
+}
+
+function registerHeptagramCapture(client, queue, logger = console) {
+  registerWorkCapture(client, queue, "Heptagram", logger);
+}
+
+function registerWorkCapture(client, queue, label, logger) {
   if (!queue) return;
   client.on("messageCreate", async message => {
     try {
       if (!queue.capture(message, client.user?.id)) return;
     } catch {
-      logger.error("Could not persist a Farfield proposal");
+      logger.error("Could not persist a " + label + " proposal");
       return;
     }
     try {
       await message.react("\u2705");
     } catch {
-      logger.warn("Farfield proposal saved but Discord rejected its confirmation reaction");
+      logger.warn(label + " proposal saved but Discord rejected its confirmation reaction");
     }
   });
 }
 
-module.exports = { createFarfieldQueue, registerFarfieldCapture };
+module.exports = { createFarfieldQueue, registerFarfieldCapture, createHeptagramQueue, registerHeptagramCapture };

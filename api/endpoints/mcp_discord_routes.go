@@ -5,6 +5,7 @@ import "github.com/gin-gonic/gin"
 func registerMCPDiscord(g *gin.RouterGroup) {
 	g.GET("/discord/batch", mcpDiscordBatch)
 	g.GET("/discord/farfield/queue", mcpFarfieldQueue)
+	g.GET("/discord/heptagram/queue", mcpHeptagramQueue)
 	g.POST("/discord/farfield/notice", mcpFarfieldNotice)
 	g.GET("/discord/asset-threads/:id/messages", mcpDiscordAssetThreadPage)
 	g.GET("/discord/read/channels", mcpLiveDiscordChannels)

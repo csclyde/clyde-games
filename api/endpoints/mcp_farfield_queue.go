@@ -20,14 +20,22 @@ type farfieldNotice struct {
 }
 
 func mcpFarfieldQueue(c *gin.Context) {
+	mcpProjectQueue(c, "Farfield", "/farfield/queue")
+}
+
+func mcpHeptagramQueue(c *gin.Context) {
+	mcpProjectQueue(c, "Heptagram", "/heptagram/queue")
+}
+
+func mcpProjectQueue(c *gin.Context, label, path string) {
 	after, a := strconv.Atoi(c.DefaultQuery("after", "0"))
 	limit, l := strconv.Atoi(c.DefaultQuery("limit", "20"))
 	if a != nil || l != nil || after < 0 || after > 10000 || limit < 1 || limit > 50 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid Farfield queue cursor or limit"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid " + label + " queue cursor or limit"})
 		return
 	}
 	query := url.Values{"after": {strconv.Itoa(after)}, "limit": {strconv.Itoa(limit)}}
-	mcpFarfieldCall(c, http.MethodGet, "/farfield/queue?"+query.Encode(), nil)
+	mcpWorkQueueCall(c, http.MethodGet, path+"?"+query.Encode(), nil, "Little Clyde could not read the "+label+" queue.")
 }
 
 func mcpFarfieldNotice(c *gin.Context) {
@@ -38,10 +46,10 @@ func mcpFarfieldNotice(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "A full commit SHA and a short summary are required"})
 		return
 	}
-	mcpFarfieldCall(c, http.MethodPost, "/farfield/notice", body)
+	mcpWorkQueueCall(c, http.MethodPost, "/farfield/notice", body, "Little Clyde could not complete the Farfield notice. Verify the channel before retrying.")
 }
 
-func mcpFarfieldCall(c *gin.Context, method, path string, body any) {
+func mcpWorkQueueCall(c *gin.Context, method, path string, body any, failureMessage string) {
 	var result json.RawMessage
 	if err := discordBotCall(c.Request.Context(), method, path, body, &result); err != nil {
 		code := http.StatusBadGateway
@@ -55,7 +63,7 @@ func mcpFarfieldCall(c *gin.Context, method, path string, body any) {
 		case discordBotHTTPError(http.StatusNotFound), discordBotHTTPError(http.StatusServiceUnavailable):
 			code = http.StatusServiceUnavailable
 		}
-		c.JSON(code, gin.H{"error": "Little Clyde could not complete the Farfield operation. If a send was attempted, verify the channel before retrying."})
+		c.JSON(code, gin.H{"error": failureMessage})
 		return
 	}
 	c.Data(http.StatusOK, "application/json", result)
