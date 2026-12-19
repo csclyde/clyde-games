@@ -53,17 +53,21 @@ async function snapshotForManual(message,config,feedbackClient,client=message.cl
  const threaded=[10,11,12].includes(channel.type);
  const parent=threaded?await client.channels.fetch(channel.parentId,{force:true}):null;
  const source=routeManualChannel(catalog,channel,parent);
- if(source.kind==="discord_forum")return forumSnapshot(channel,{...config,feedbackProject:source.projectId},source,message);
+ if(source.kind==="discord_forum"){
+  const snapshot=await forumSnapshot(channel,{...config,feedbackProject:source.projectId},source,message);
+  snapshot.category_id=source.categoryId;
+  return snapshot;
+ }
  if(threaded){
   const starter=await parent.messages.fetch({message:channel.id,force:true,cache:false});
   if(starter.id!==channel.id||starter.channelId!==source.id||starter.guildId!==source.guildId)throw new Error("Manual reply starter identity mismatch");
   const snapshot=await require("./feedbackBridge").snapshotMessage(starter,{...config,feedbackProject:source.projectId},channel);
-  snapshot.scope_id=source.id;snapshot.kind="discord_text";
+  snapshot.scope_id=source.id;snapshot.kind="discord_text";snapshot.category_id=source.categoryId;
   snapshot.trigger_message={id:message.id,channel_id:message.channelId,content:message.content,author_id:message.author?.id,timestamp:new Date(message.createdTimestamp).toISOString(),url:message.url,attachments:[...(message.attachments?.values?.()||[])].map(a=>({id:a.id,name:a.name,url:a.url,size:a.size,content_type:a.contentType}))};
   snapshot.feedback.Message+="\n\nManually flagged thread reply:\n"+require("./discordFeedback").buildFeedbackPayload(message,{...config,feedbackProject:source.projectId}).Message;
   return snapshot;
  }
- const snapshot=await require("./feedbackBridge").snapshotMessage(message,{...config,feedbackProject:source.projectId});snapshot.scope_id=source.id;snapshot.kind="discord_text";return snapshot;
+ const snapshot=await require("./feedbackBridge").snapshotMessage(message,{...config,feedbackProject:source.projectId});snapshot.scope_id=source.id;snapshot.kind="discord_text";snapshot.category_id=source.categoryId;return snapshot;
 }
 async function collectForum(client,config,source,from,to,baseline=Date.parse(source.baselineAt)) {
  const forum=await forumChannel(client,source);const threads=new Map();

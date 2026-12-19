@@ -223,3 +223,40 @@ func TestDiscordManualNewTriggerFencesStaleCheckAcknowledgement(t *testing.T) {
 		t.Fatal("extra feedback")
 	}
 }
+
+func TestDiscordManualRoutesByCategoryBeforeChannelOrDefault(t *testing.T) {
+	r, token := manualFixture(t)
+	t.Setenv("DISCORD_MANUAL_DEFAULT_PROJECT", "cursemark")
+	if e := models.AnalyticsDB.Create(&models.DiscordSyncSource{ID: "99900", ProjectID: "cursemark", GuildID: models.LegacyDiscordGuild, Kind: "discord_text", BaselineAt: time.Now().UTC()}).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := models.AnalyticsDB.Create(&models.Project{ID: "pathprodigy", Name: "Path of the Prodigy"}).Error; e != nil {
+		t.Fatal(e)
+	}
+	for _, tc := range []struct{ category, project, id string }{
+		{"1201001103492395159", "necrovale", "99901"},
+		{"1343720519509213204", "cursemark", "99902"},
+		{"1583517936461676577", "pathprodigy", "99903"},
+		{"1201001497127817367", "cursemark", "99904"}, // Other Games retains the default.
+	} {
+		var raw map[string]interface{}
+		if err := json.Unmarshal([]byte(manualBody(tc.id, "99900")), &raw); err != nil {
+			t.Fatal(err)
+		}
+		raw["category_id"] = tc.category
+		in, _ := json.Marshal(raw)
+		if w := manualRequest(r, "POST", "/manual", token, string(in)); w.Code != 200 {
+			t.Fatalf("category %s: %d %s", tc.category, w.Code, w.Body)
+		}
+		// A retry after the channel changes category must preserve the association.
+		raw["category_id"] = "1343720519509213204"
+		in, _ = json.Marshal(raw)
+		if w := manualRequest(r, "POST", "/manual", token, string(in)); w.Code != 200 {
+			t.Fatalf("retry: %d %s", w.Code, w.Body)
+		}
+		var rows []models.Feedback
+		if err := models.AnalyticsDB.Where("source_id = ?", models.LegacyDiscordGuild+":99900:"+tc.id).Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Project != tc.project {
+			t.Fatalf("category %s: expected one %s record, got %+v (%v)", tc.category, tc.project, rows, err)
+		}
+	}
+}

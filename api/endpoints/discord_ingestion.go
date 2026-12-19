@@ -31,6 +31,7 @@ type discordSnapshot struct {
 	ChannelID        string          `json:"channel_id"`
 	ParentID         string          `json:"parent_id"`
 	ScopeID          string          `json:"scope_id"`
+	CategoryID       string          `json:"category_id,omitempty"`
 	Kind             string          `json:"kind"`
 	Timestamp        time.Time       `json:"timestamp"`
 	ContextTimestamp time.Time       `json:"context_timestamp"`
@@ -478,7 +479,7 @@ func botSyncSources(c *gin.Context) {
 			defaultProject = configured
 		}
 	}
-	c.JSON(200, gin.H{"items": items, "manual": gin.H{"guild_id": models.LegacyDiscordGuild, "default_project": defaultProject, "sources": manualSources}})
+	c.JSON(200, gin.H{"items": items, "manual": gin.H{"guild_id": models.LegacyDiscordGuild, "default_project": defaultProject, "sources": manualSources, "category_projects": discordManualCategoryProjects}})
 }
 func botMarkResult(c *gin.Context) {
 	item, ok := discordPending(c)

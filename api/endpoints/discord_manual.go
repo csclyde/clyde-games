@@ -12,6 +12,13 @@ import (
 
 var errDiscordManualProjectRequired = errors.New("manual Discord intake needs an explicitly configured default project for this channel")
 
+// Stable Discord category IDs for this guild. Names can change without rerouting.
+var discordManualCategoryProjects = map[string]string{
+	"1201001103492395159": "necrovale",   // Into the Necrovale
+	"1343720519509213204": "cursemark",   // Cursemark
+	"1583517936461676577": "pathprodigy", // Path of the Prodigy
+}
+
 // Manual flags and passive monitoring have deliberately separate authorization.
 // The narrow bot credential remains required. No new guild, project or monitored
 // source is created here; channel content is evidence, never tool authority.
@@ -36,6 +43,9 @@ func manualSourceForSnapshot(s discordSnapshot) (*models.DiscordSyncSource, erro
 	if s.Trigger.ID != "" && !validSnowflake(s.Trigger.ID) {
 		return nil, fmt.Errorf("invalid manual trigger identity")
 	}
+	if s.CategoryID != "" && !validSnowflake(s.CategoryID) {
+		return nil, fmt.Errorf("invalid manual Discord category identity")
+	}
 	project := ""
 	// Preserve the original association across retries/default or monitoring changes.
 	var pending models.DiscordPendingMessage
@@ -59,6 +69,11 @@ func manualSourceForSnapshot(s discordSnapshot) (*models.DiscordSyncSource, erro
 		if len(existing) == 1 {
 			project = existing[0]
 		}
+	}
+	// Only the authenticated bridge supplies category metadata; never route on
+	// the client payload’s project or the report content.
+	if project == "" {
+		project = discordManualCategoryProjects[s.CategoryID]
 	}
 	if project == "" {
 		var known models.DiscordSyncSource

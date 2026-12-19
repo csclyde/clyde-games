@@ -70,3 +70,35 @@ test("raw fallback skips cached events handled normally, bots and foreign guilds
  const before=f.reads();await raw({t:"MESSAGE_REACTION_ADD",d:{...d,guild_id:"foreign"}});await raw({t:"MESSAGE_REACTION_ADD",d:{...d,user_id:"bot"}});assert.equal(f.reads(),before);
  f.client.channels.cache.clear();await raw({t:"MESSAGE_REACTION_ADD",d:{...d,member:undefined,user_id:"bot-other"}});assert.equal(f.reads(),before);
 });
+
+test("a real bug reaction carries the top-level Discord category ID",async()=>{
+ const f=fixture();
+ f.channel.parentId="1583517936461676577";
+ f.catalog.manual.category_projects={[f.channel.parentId]:"pathprodigy"};
+ let snapshot;
+ f.api.submitSnapshot=async s=>{
+  snapshot=s;f.rows.set(s.id,s);f.events.push("durable");
+  return {id:s.id,feedback_id:1,durable:true};
+ };
+ await f.run();
+ assert.equal(f.errors.length,0);
+ assert.equal(snapshot.category_id,f.channel.parentId);
+ assert.equal(snapshot.feedback.Project,"pathprodigy");
+ assert.deepEqual(f.events,["durable","check","marked"]);
+});
+test("text and forum threads inherit the parent channel category, not its channel ID",()=>{
+ const {routeManualChannel}=require("../src/manualRouting"),f=fixture();
+ const categoryId="1201001103492395159";
+ f.catalog.manual.category_projects={[categoryId]:"necrovale"};
+ f.catalog.manual.default_project="cursemark";
+ for(const type of [0,15]){
+  const parent={...f.channel,type,parentId:categoryId};
+  const thread={...f.channel,id:"thread",type:11,parentId:parent.id};
+  f.catalog.manual.sources=[{id:parent.id,guildId:SUPPORTED_GUILD,kind:type===15?"discord_forum":"discord_text",projectId:"cursemark"}];
+  const route=routeManualChannel(f.catalog,thread,parent);
+  assert.equal(route.id,parent.id);
+  assert.equal(route.categoryId,categoryId);
+  assert.equal(route.projectId,"necrovale");
+  assert.equal(routeManualChannel(f.catalog,thread,parent,"pathprodigy").projectId,"pathprodigy");
+ }
+});
