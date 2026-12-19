@@ -1,5 +1,12 @@
 [
     {
+        "name": "Path of the Prodigy",
+        "href": "https://store.steampowered.com/app/5502570/Path_of_the_Prodigy/",
+        "img": "/img/path-of-the-prodigy.jpg",
+        "desc": "A wizard autobattler where you slot gems into your staff to transform its spells as you fight off waves of enemies.",
+        "tools": "Haxe, Heaps.io"
+    },
+    {
         "name": "Cursemark",
         "href": "https://store.steampowered.com/app/3219180/Cursemark/",
         "img": "/img/cursemark.png",
