@@ -27,7 +27,12 @@ func TestAdminRoutesFailClosed(t *testing.T) {
 			t.Errorf("unprotected %s %s: %d", route.Method, path, w.Code)
 		}
 	}
-	for _, p := range []string{"/resolvefeedback", "/resolvecrash"} {
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("POST", "/feedback/close?id=0", nil))
+	if w.Code != 401 {
+		t.Errorf("feedback close must be registered and require authentication: %d", w.Code)
+	}
+	for _, p := range []string{"/resolvefeedback", "/feedback/close", "/resolvecrash"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest("GET", p, nil))
 		if w.Code != 404 {
